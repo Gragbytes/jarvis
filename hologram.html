@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Hologram">
+<meta name="theme-color" content="#03060b">
+<title>JARVIS Hologram</title>
+<style id="css">
+html,body{margin:0;height:100%;background:#03060b;color:#e8f7ff;font:15px/1.5 system-ui,Arial,sans-serif;overflow:hidden}
+canvas.full{position:fixed;inset:0;width:100vw;height:100vh;display:block}
+canvas.orbcv{touch-action:none;cursor:grab}
+video{display:none}
+.hud{position:fixed;left:0;right:0;top:0;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:calc(14px + env(safe-area-inset-top)) calc(20px + env(safe-area-inset-right)) 14px calc(20px + env(safe-area-inset-left));pointer-events:none}
+.brand{letter-spacing:.28em;color:#ffc94d;font-weight:700;font-size:13px}
+.status{font-size:12px;letter-spacing:.14em;color:#8be7b5}
+[hidden]{display:none!important}
+.panel{width:min(680px,92vw);box-sizing:border-box;position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));max-height:70vh;overflow:auto;transform:translateX(-50%);background:#0b1726cc;border:1px solid #6b5420;border-radius:14px;padding:14px 18px;max-width:min(680px,92vw);text-align:center;backdrop-filter:blur(6px)}
+.panel p{margin:6px 0;color:#c9b98f;font-size:13px}
+button{border:1px solid #ffc94d;background:#3a2a05;color:#fff4d6;border-radius:9px;padding:11px 16px;font:inherit;cursor:pointer;margin:4px}
+button.main{background:#7a5a10}
+button:hover{background:#5a420a}button:focus-visible{outline:2px solid #ffc94d;outline-offset:2px}
+.g{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 18px;text-align:left;margin-top:8px}
+.g span{color:#ffd77a}
+@media(max-width:560px){.g{grid-template-columns:1fr}.panel{padding:12px;font-size:14px}.panel p{font-size:12px}button{padding:12px 14px;min-height:44px}.brand{font-size:11px;letter-spacing:.18em}.status{font-size:10px;text-align:right}}
+html{-webkit-text-size-adjust:100%}*{-webkit-tap-highlight-color:transparent}
+.mini .hud{padding:6px 10px}.mini .brand{font-size:10px;letter-spacing:.2em}.mini .status{font-size:10px}
+.floating{position:fixed;inset:0;display:grid;place-items:center;text-align:center;padding:30px;color:#c9b98f}
+.floating b{color:#ffd77a;font-size:18px;display:block;margin-bottom:6px}
+</style>
+</head>
+<body>
+<video id="v" playsinline muted></video>
+<canvas id="bg" class="full"></canvas>
+<canvas id="orb" class="full orbcv" tabindex="0" role="img" aria-label="Golden hologram orb"></canvas>
+<canvas id="hands" class="full" style="pointer-events:none"></canvas>
+<div class="hud"><div class="brand">J.A.R.V.I.S. // HOLOGRAM</div><div class="status" id="status">● CAMERA OFF</div></div>
+<div class="floating" id="floatnote" hidden><div><b>The hologram is floating in the corner of your screen.</b>Keep this tab open (it can sit in the background). Close the little window to bring it back here.</div></div>
+<div class="panel" id="panel">
+<p id="msg" role="alert" hidden style="color:#ffd77a;font-weight:600"></p>
+<button id="cam">📷 Turn on camera</button><button id="flip" hidden>🔄 Flip camera</button><button id="float" class="main">⧉ Float in corner</button><button id="reset">Reset orb</button><button id="hide">Hide help</button>
+<div class="g">
+<div><span>Pinch</span> (thumb + index) and move: grab and drag the orb</div>
+<div><span>Pinch with both hands</span>, pull apart or together: resize</div>
+<div><span>Open hand swipe</span> left or right: spin it</div>
+<div><span>Make a fist</span> for 1 second: reset</div>
+</div>
+<p id="withj"><b style="color:#ffd77a">With JARVIS:</b> open JARVIS in Chrome, then come back here, turn on the camera and press <b>Float in corner</b>. The hologram stays on top of every window, so it hovers beside JARVIS while you talk to him. Drag the little window to any corner and resize it from its edge.</p>
+<p id="nocam">No camera? Use the mouse: drag to move, scroll to resize, double-click to reset. Video stays on your device; nothing is uploaded.</p>
+</div>
+<script>
+/* ===== golden holographic orb (original design): rotating node-lattice sphere ===== */
+function makeOrb(cv,win){
+  win=win||window;
+  const ctx=cv.getContext('2d'),N=240,P=[],L=[];
+  for(let i=0;i<N;i++){const y=1-2*(i+.5)/N,r=Math.sqrt(1-y*y),t=i*2.399963;P.push([Math.cos(t)*r,y,Math.sin(t)*r])}
+  for(let i=0;i<N;i++)for(let j=i+1;j<N;j++){const a=P[i],b=P[j],d=(a[0]-b[0])**2+(a[1]-b[1])**2+(a[2]-b[2])**2;if(d<.085)L.push([i,j])}
+  const o={x:null,y:null,scale:1,rx:.35,ry:0,spin:.0045,vy:0,mode:'idle',reduced:win.matchMedia('(prefers-reduced-motion: reduce)').matches};
+  let W=0,H=0,dpr=1;
+  function fit(){dpr=Math.min(win.devicePixelRatio||1,2);const b=cv.getBoundingClientRect();W=b.width;H=b.height;cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);if(o.x===null){o.x=W/2;o.y=H/2}}
+  const ro=new win.ResizeObserver(fit);ro.observe(cv);fit();let alive=true;o.stop=()=>{alive=false;ro.disconnect()};
+  o.radius=()=>Math.min(W,H)*.3*o.scale;
+  o.reset=()=>{o.x=W/2;o.y=H/2;o.scale=1;o.vy=0};
+  function frame(t){
+    const m=o.mode,sp=m==='thinking'?.03:m==='listening'?.012:m==='speaking'?.009:o.spin;
+    o.ry+=(o.reduced?0:sp)+o.vy;o.vy*=.95;
+    const R=o.radius(),pulse=m==='speaking'?1+.06*Math.sin(t/90)+.04*Math.sin(t/37):1+.02*Math.sin(t/700);
+    ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);ctx.globalCompositeOperation='lighter';
+    const cx=o.x,cy=o.y;
+    /* halo */
+    let g=ctx.createRadialGradient(cx,cy,R*.1,cx,cy,R*1.9);g.addColorStop(0,'rgba(255,190,40,.35)');g.addColorStop(.45,'rgba(255,150,0,.12)');g.addColorStop(1,'rgba(255,120,0,0)');
+    ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,R*1.9,0,7);ctx.fill();
+    /* lattice */
+    const cY=Math.cos(o.ry),sY=Math.sin(o.ry),cX=Math.cos(o.rx),sX=Math.sin(o.rx),Q=new Array(N);
+    for(let i=0;i<N;i++){const p=P[i];let x=p[0]*cY+p[2]*sY,z=-p[0]*sY+p[2]*cY,y=p[1]*cX-z*sX;z=p[1]*sX+z*cX;Q[i]=[cx+x*R*pulse,cy+y*R*pulse,z]}
+    ctx.lineWidth=1;
+    for(const [i,j] of L){const a=Q[i],b=Q[j],d=(a[2]+b[2])/2,al=.08+.32*(d+1)/2;ctx.strokeStyle=`rgba(255,${180+Math.round(40*(d+1)/2)},60,${al})`;ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke()}
+    for(const q of Q){const f=(q[2]+1)/2;ctx.fillStyle=`rgba(255,${200+Math.round(50*f)},${90+Math.round(110*f)},${.25+.7*f})`;ctx.beginPath();ctx.arc(q[0],q[1],.8+1.8*f*o.scale,0,7);ctx.fill()}
+    /* orbit rings */
+    for(let k=0;k<3;k++){ctx.save();ctx.translate(cx,cy);ctx.rotate(o.ry*(k%2?-.6:.8)+k*1.05);ctx.scale(1,.28+.12*k);ctx.strokeStyle=`rgba(255,200,80,${.22-.05*k})`;ctx.lineWidth=1.4;ctx.beginPath();ctx.arc(0,0,R*(1.22+.14*k),0,7);ctx.stroke();ctx.restore()}
+    /* core */
+    const cr=R*(.3+(m==='listening'?.05:0))*pulse;g=ctx.createRadialGradient(cx,cy,0,cx,cy,cr);
+    g.addColorStop(0,'rgba(255,255,235,1)');g.addColorStop(.35,'rgba(255,225,120,.95)');g.addColorStop(.75,'rgba(255,170,20,.5)');g.addColorStop(1,'rgba(255,140,0,0)');
+    ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,cr,0,7);ctx.fill();
+    ctx.globalCompositeOperation='source-over';
+    if(alive)win.requestAnimationFrame(frame);
+  }
+  win.requestAnimationFrame(frame);
+  return o;
+}
+
+{
+const $=id=>document.getElementById(id);
+const v=$('v');
+const embedded=(()=>{try{return window.self!==window.top}catch(e){return true}})();
+let statusEl=$('status');
+const st=t=>{statusEl.textContent=t};
+function tell(m){$('msg').textContent=m;$('msg').hidden=false;$('panel').hidden=false}
+const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const touch=matchMedia('(pointer:coarse)').matches;
+let facing='user';
+if(!('documentPictureInPicture' in window)){$('float').hidden=true;$('withj').innerHTML='<b style="color:#ffd77a">With JARVIS:</b> keep JARVIS open in the Claude app or another tab and switch between them. (Floating over other apps isn’t possible on this device.)'}
+if(touch){$('nocam').textContent='No camera? Use your fingers: drag to move, pinch to resize, double-tap to reset. Video stays on your device; nothing is uploaded.'}
+if(!embedded&&!window.isSecureContext){tell((isIOS?'iPhone only allows the camera on secure web pages. ':'This page isn’t secure, so the camera is blocked. ')+'Open it from an https:// address (for example your free GitHub Pages link) instead of a file.')}
+if(embedded)tell('Camera mode and the floating window need the file opened directly in Chrome or Edge. Download it from the chat, then double-click it. (Mouse controls work here.)');
+
+/* ---- a "stage" is where the hologram is drawn: this page, or the floating corner window ---- */
+function makeStage(win,doc,orbCv,bgCv,hCv,old){
+  const S={win,doc,bg:bgCv,hc:hCv,bx:bgCv.getContext('2d'),hx:hCv.getContext('2d'),W:0,H:0,dpr:1};
+  S.orb=makeOrb(orbCv,win);
+  if(old){S.orb.scale=old.orb.scale;S.orb.ry=old.orb.ry}
+  S.fit=()=>{S.W=win.innerWidth;S.H=win.innerHeight;S.dpr=Math.min(win.devicePixelRatio||1,2);for(const c of [bgCv,hCv]){c.width=S.W*S.dpr;c.height=S.H*S.dpr}};
+  win.addEventListener('resize',()=>{S.fit();clampO()});S.fit();
+  bindMouse(orbCv,()=>S.orb);
+  win.addEventListener('keydown',keys);
+  return S;
+}
+let stage=null,mainStage=null;
+const clampO=()=>{const o=stage.orb;o.x=Math.max(0,Math.min(stage.W,o.x));o.y=Math.max(0,Math.min(stage.H,o.y));o.scale=Math.max(.3,Math.min(3.2,o.scale))};
+function bindMouse(cv,get){let d=null,pz=null,lastTap=0;const pts=new Map();
+  cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);pts.set(e.pointerId,{x:e.clientX,y:e.clientY});const o=get();
+    if(pts.size===1){d={dx:o.x-e.clientX,dy:o.y-e.clientY,px:e.clientX};const n=Date.now();if(e.pointerType!=='mouse'&&n-lastTap<300){o.reset();d=null}lastTap=n}
+    if(pts.size===2){const [a,b]=[...pts.values()];pz={d:Math.hypot(a.x-b.x,a.y-b.y),s:o.scale};d=null}});
+  cv.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId))return;pts.set(e.pointerId,{x:e.clientX,y:e.clientY});const o=get();
+    if(pz&&pts.size===2){const [a,b]=[...pts.values()];o.scale=pz.s*Math.hypot(a.x-b.x,a.y-b.y)/Math.max(10,pz.d);clampO();return}
+    if(!d)return;o.vy+=(e.clientX-d.px)*.0004;d.px=e.clientX;o.x=e.clientX+d.dx;o.y=e.clientY+d.dy;clampO()});
+  const end=e=>{pts.delete(e.pointerId);if(pts.size<2)pz=null;if(!pts.size)d=null};
+  cv.addEventListener('pointerup',end);cv.addEventListener('pointercancel',end);
+  cv.addEventListener('wheel',e=>{e.preventDefault();get().scale*=Math.exp(-e.deltaY*.0015);clampO()},{passive:false});
+  cv.addEventListener('dblclick',()=>get().reset());
+}
+function keys(e){if(e.key==='h'||e.key==='H')$('panel').hidden=!$('panel').hidden;if(e.key==='r'||e.key==='R')stage.orb.reset()}
+mainStage=stage=makeStage(window,document,$('orb'),$('bg'),$('hands'));
+$('reset').onclick=()=>stage.orb.reset();
+$('flip').onclick=async()=>{
+  facing=facing==='user'?'environment':'user';
+  try{const old=v.srcObject;const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing},audio:false});if(old)old.getTracks().forEach(t=>t.stop());v.srcObject=s;await v.play();lastT=-1}
+  catch(e){facing=facing==='user'?'environment':'user';tell('Could not switch cameras on this device.')}
+};
+$('hide').onclick=()=>{$('panel').hidden=true};
+
+/* ---- floating corner window (Document Picture-in-Picture: stays on top of everything) ---- */
+let pip=null;
+$('float').onclick=async()=>{
+  if(pip){pip.close();return}
+  if(embedded){tell('Download the file and open it directly in Chrome or Edge to float the hologram.');return}
+  if(!('documentPictureInPicture' in window)){tell('Floating mode needs Chrome or Edge (version 116 or newer). Update your browser, or just put this window in a corner of your screen.');return}
+  try{pip=await documentPictureInPicture.requestWindow({width:340,height:340})}catch(e){tell('The browser refused to open the floating window. Click Float in corner again.');return}
+  const d=pip.document;d.title='JARVIS';
+  const css=d.createElement('style');css.textContent=$('css').textContent;d.head.append(css);
+  d.body.className='mini';
+  d.body.innerHTML='<canvas class="full" id="bg"></canvas><canvas class="full orbcv" id="orb" tabindex="0"></canvas><canvas class="full" id="hands" style="pointer-events:none"></canvas><div class="hud"><div class="brand">J.A.R.V.I.S.</div><div class="status" id="status"></div></div>';
+  d.body.append(v); /* the camera feed moves with the hologram so tracking keeps running */
+  const old=stage;stage=makeStage(pip,d,d.getElementById('orb'),d.getElementById('bg'),d.getElementById('hands'),old);
+  statusEl=d.getElementById('status');st(running?(lm?'● TRACKING':'● CAMERA ON'):'● MOUSE MODE');
+  if(v.srcObject)v.play().catch(()=>{});
+  $('floatnote').hidden=false;$('panel').hidden=true;$('float').textContent='⧉ Bring back';
+  raf();
+  pip.addEventListener('pagehide',()=>{
+    document.body.prepend(v);if(v.srcObject)v.play().catch(()=>{});
+    stage.orb.stop();mainStage.orb.scale=stage.orb.scale;stage=mainStage;statusEl=$('status');
+    pip=null;$('floatnote').hidden=true;$('panel').hidden=false;$('float').textContent='⧉ Float in corner';
+    mainStage.fit();raf();
+  });
+};
+
+/* ---- camera + hand tracking (MediaPipe, runs locally in your browser) ---- */
+let lm=null,running=false,lastT=-1;
+$('cam').onclick=async()=>{
+  if(running)return;
+  st('● STARTING CAMERA…');
+  if(embedded){tell('This page is open inside a preview, which isn’t allowed to use the camera. Download the file, then open it straight in Chrome or Edge (double-click it, or drag it onto a Chrome window).');st('● OPEN THE FILE IN CHROME');return}
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){tell('This browser won’t give this page the camera. Open the file in Chrome or Edge.');st('● CAMERA NOT SUPPORTED HERE');return}
+  try{
+    let s;
+    try{s=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280},height:{ideal:720},facingMode:facing},audio:false})}
+    catch(e){if(e&&(e.name==='OverconstrainedError'||e.name==='NotReadableError'))s=await navigator.mediaDevices.getUserMedia({video:true,audio:false});else throw e}
+    v.srcObject=s;await v.play();
+  }catch(e){
+    const n=e&&e.name;
+    const why={NotAllowedError:'Camera permission was blocked. Click the camera icon (or the icon left of the address bar), choose Allow, then reload. On Windows also check Settings › Privacy & security › Camera › “Let desktop apps access your camera”; on Mac, System Settings › Privacy & Security › Camera › turn on Chrome.',
+      NotFoundError:'No camera was found. Plug one in (or enable your laptop camera) and try again.',
+      NotReadableError:'Your camera is busy in another app (Zoom, Discord, Teams, OBS, the Camera app…). Close that app and try again.',
+      SecurityError:'The browser blocked the camera for this page. Open the downloaded file directly in Chrome or Edge.',
+      AbortError:'The camera failed to start. Try again, or restart the browser.'}[n]||('The camera could not start ('+(n||'unknown error')+'). Try Chrome or Edge.');
+    tell(why);st('● CAMERA PROBLEM');console.error(e);return;
+  }
+  running=true;$('cam').textContent='📷 Camera on';if(touch||isIOS)$('flip').hidden=false;
+  st('● LOADING HAND TRACKING…');
+  try{
+    let vis=null,ver='';
+    for(const V of ['0.10.14','0.10.18','0.10.21']){for(const fn of ['vision_bundle.mjs','vision_bundle.js']){if(vis)break;try{vis=await import(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${V}/${fn}`);if(!vis.FilesetResolver)vis=null;else ver=V}catch(e){}}if(vis)break}
+    if(!vis)throw new Error('tracking library did not load');
+    const files=await vis.FilesetResolver.forVisionTasks(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${ver}/wasm`);
+    const opts=d=>({baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',delegate:d},runningMode:'VIDEO',numHands:2,minHandDetectionConfidence:.6,minTrackingConfidence:.5});
+    try{lm=await vis.HandLandmarker.createFromOptions(files,opts('GPU'))}catch(e){lm=await vis.HandLandmarker.createFromOptions(files,opts('CPU'))}
+    st('● HANDS: SHOW ME YOUR HAND');
+  }catch(e){st('● HAND TRACKING FAILED TO LOAD');tell('The camera works, but the hand-tracking engine could not download. Check your internet connection (or an ad blocker blocking cdn.jsdelivr.net or storage.googleapis.com) and reload. You can still move the orb with your mouse or fingers.');console.error(e)}
+};
+
+const D=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const scr=p=>({x:(facing==='user'?1-p.x:p.x)*stage.W,y:p.y*stage.H}); /* front camera is mirrored like a mirror */
+function handInfo(h){
+  const size=D(h[0],h[9])||.1;
+  const pinch=D(h[4],h[8])/size<.38;
+  const tips=[8,12,16,20],fist=tips.every(i=>D(h[i],h[0])/size<1.05);
+  const open=!pinch&&tips.every(i=>D(h[i],h[0])/size>1.5);
+  return {pinch,fist,open,pp:scr({x:(h[4].x+h[8].x)/2,y:(h[4].y+h[8].y)/2}),palm:scr(h[9])};
+}
+let grab=null,two=null,fistT=0,lastPalm=null;
+function gestures(hs,now){
+  const o=stage.orb,pin=hs.filter(h=>h.pinch);
+  if(pin.length>=2){
+    const a=pin[0].pp,b=pin[1].pp,d=Math.hypot(a.x-b.x,a.y-b.y),mid={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
+    if(!two)two={d,s:o.scale,mx:mid.x,my:mid.y,ox:o.x,oy:o.y};
+    o.scale=two.s*d/Math.max(20,two.d);o.x=two.ox+(mid.x-two.mx);o.y=two.oy+(mid.y-two.my);grab=null;st('● RESIZING');
+  }else if(pin.length===1){
+    two=null;const p=pin[0].pp;
+    if(!grab)grab={dx:o.x-p.x,dy:o.y-p.y};
+    o.x+=(p.x+grab.dx-o.x)*.6;o.y+=(p.y+grab.dy-o.y)*.6;st('● GRABBED');
+  }else{
+    grab=null;two=null;
+    const op=hs.find(h=>h.open);
+    if(op){if(lastPalm)o.vy+=(op.palm.x-lastPalm.x)*.00025*(800/Math.max(200,stage.W));lastPalm=op.palm;st('● SWIPE TO SPIN')}else lastPalm=null;
+    if(hs.some(h=>h.fist)){if(!fistT)fistT=now;else if(now-fistT>1000){o.reset();fistT=0;st('● RESET')}}else fistT=0;
+    if(!hs.length&&lm)st('● HANDS: SHOW ME YOUR HAND');
+  }
+  clampO();
+}
+const CONN=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+let loopId=0;
+function raf(){const id=++loopId;const w=stage.win;w.requestAnimationFrame(t=>{if(id===loopId)loop()})}
+function loop(){
+  const S=stage,W=S.W,H=S.H,bx=S.bx,hx=S.hx,now=performance.now(),mini=S!==mainStage;
+  bx.setTransform(S.dpr,0,0,S.dpr,0,0);bx.clearRect(0,0,W,H);
+  if(v.videoWidth){const s=Math.max(W/v.videoWidth,H/v.videoHeight),w=v.videoWidth*s,h=v.videoHeight*s;
+    bx.save();if(facing==='user'){bx.translate(W,0);bx.scale(-1,1)}bx.globalAlpha=mini?.22:.42;bx.drawImage(v,(W-w)/2,(H-h)/2,w,h);bx.restore();
+    bx.fillStyle='rgba(3,6,11,.35)';bx.fillRect(0,0,W,H)}
+  hx.setTransform(S.dpr,0,0,S.dpr,0,0);hx.clearRect(0,0,W,H);
+  if(lm&&v.readyState>=2&&v.currentTime!==lastT){
+    lastT=v.currentTime;let res=null;try{res=lm.detectForVideo(v,now)}catch(e){}
+    const hands=(res&&res.landmarks)||[];
+    const s=Math.max(W/v.videoWidth,H/v.videoHeight),w=v.videoWidth*s,h=v.videoHeight*s,ox=(W-w)/2,oy=(H-h)/2;
+    const fitted=hands.map(hh=>hh.map(p=>({x:(p.x*w+ox)/W,y:(p.y*h+oy)/H})));
+    gestures(fitted.map(handInfo),now);
+    for(const hh of fitted){const P=hh.map(scr);
+      hx.strokeStyle='rgba(120,220,255,.75)';hx.lineWidth=mini?1.2:2;
+      for(const [a,b] of CONN){hx.beginPath();hx.moveTo(P[a].x,P[a].y);hx.lineTo(P[b].x,P[b].y);hx.stroke()}
+      for(const p of P){hx.fillStyle='#bff3ff';hx.beginPath();hx.arc(p.x,p.y,mini?2:3,0,7);hx.fill()}
+      const pi=handInfo(hh);if(pi.pinch){hx.strokeStyle='#ffc94d';hx.lineWidth=3;hx.beginPath();hx.arc(pi.pp.x,pi.pp.y,mini?9:14,0,7);hx.stroke()}
+    }
+  }
+  raf();
+}
+raf();
+}
+</script>
+</body>
+</html>

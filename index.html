@@ -1,0 +1,548 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="JARVIS">
+<meta name="theme-color" content="#03060b">
+<title>JARVIS</title>
+<style>
+:root{--gold:#ffc94d;--cyan:#59d9ff;--ink:#e8f7ff;--muted:#9fb3c2;--glass:rgba(8,18,30,.78);--line:rgba(255,201,77,.35)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#03060b;color:var(--ink);font:16px/1.5 system-ui,-apple-system,Arial,sans-serif;overflow:hidden;-webkit-text-size-adjust:100%}
+[hidden]{display:none!important}
+canvas.full{position:fixed;inset:0;width:100vw;height:100vh;display:block}
+#orb{touch-action:none;cursor:grab}
+video{display:none}
+button{font:inherit;color:inherit;border:1px solid var(--line);background:rgba(58,42,5,.7);border-radius:12px;padding:10px 14px;min-height:44px;cursor:pointer}
+button:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+button.on{background:#7a5a10;border-color:var(--gold)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.hud{position:fixed;left:0;right:0;top:0;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:calc(10px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) 8px calc(14px + env(safe-area-inset-left));z-index:3}
+.brand{letter-spacing:.24em;color:var(--gold);font-weight:700;font-size:13px}
+.status{font-size:11px;letter-spacing:.12em;color:#8be7b5;text-align:right;flex:1}
+.hud button{min-height:40px;padding:6px 12px;font-size:18px}
+#note{position:fixed;left:50%;top:calc(58px + env(safe-area-inset-top));transform:translateX(-50%);width:min(560px,92vw);background:var(--glass);border:1px solid var(--line);border-radius:12px;padding:10px 14px;font-size:14px;color:#ffe3a0;z-index:4;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.dock{position:fixed;left:50%;transform:translateX(-50%);bottom:0;width:min(720px,100vw);background:var(--glass);border:1px solid var(--line);border-bottom:0;border-radius:18px 18px 0 0;padding:8px 12px calc(10px + env(safe-area-inset-bottom));z-index:3;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.dock.min #chat{display:none}
+#dockbtn{position:absolute;top:-36px;right:12px;min-height:32px;padding:2px 12px;border-radius:10px;font-size:13px}
+#chat{max-height:32vh;overflow:auto;display:flex;flex-direction:column;gap:6px;padding:4px 2px 8px}
+.m{padding:8px 12px;border-radius:12px;max-width:88%;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px}
+.m.u{align-self:flex-end;background:rgba(30,60,80,.8)}
+.m.j{align-self:flex-start;background:rgba(40,30,6,.75);box-shadow:inset 3px 0 0 var(--gold)}
+.m a{color:var(--cyan)}
+.row{display:flex;gap:8px;align-items:flex-end}
+textarea{flex:1;resize:none;font:inherit;font-size:16px;color:var(--ink);background:rgba(2,8,14,.85);border:1px solid rgba(89,217,255,.35);border-radius:12px;padding:10px 12px;min-height:44px;max-height:110px}
+.btns{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.btns button{flex:1 1 auto}
+#talk{flex:2 1 40%;font-weight:700;background:#7a5a10;border-color:var(--gold)}
+#talk.on{background:#b07d10;animation:pulse 1s infinite}
+@keyframes pulse{50%{box-shadow:0 0 18px #ffc94d}}
+.sheet{position:fixed;inset:auto 0 0 0;margin:0 auto;width:min(720px,100vw);max-height:86vh;overflow:auto;background:#081420f2;border:1px solid var(--line);border-radius:18px 18px 0 0;padding:16px 16px calc(18px + env(safe-area-inset-bottom));z-index:6}
+.sheet h2{margin:0 0 10px;font-size:15px;letter-spacing:.16em;color:var(--gold);display:flex;justify-content:space-between;align-items:center}
+.sheet label{display:block;font-size:12px;letter-spacing:.1em;color:var(--muted);margin-top:12px}
+select{width:100%;font:inherit;font-size:16px;color:var(--ink);background:#030b13;border:1px solid #2a4b62;border-radius:10px;padding:10px;margin-top:4px}
+.muted{color:var(--muted);font-size:13px}
+.bar{height:8px;background:#0d2433;border-radius:6px;overflow:hidden;margin-top:10px}
+#brainfill{height:100%;width:0;background:linear-gradient(90deg,#ff9d00,#ffe08a);transition:width .3s}
+.item{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #16303f}
+.x{min-height:36px;padding:2px 12px}
+h3{font-size:13px;letter-spacing:.12em;color:var(--cyan);margin:14px 0 4px}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
+</style>
+</head>
+<body>
+<video id="v" playsinline muted autoplay></video>
+<canvas id="bg" class="full"></canvas>
+<canvas id="orb" class="full" role="img" aria-label="JARVIS hologram orb. Drag to move, pinch to resize, double-tap to reset."></canvas>
+<canvas id="hands" class="full" style="pointer-events:none"></canvas>
+
+<div class="hud"><div class="brand">J.A.R.V.I.S.</div><div class="status" id="status" role="status">● STARTING</div><button id="gear" aria-label="Settings">⚙︎</button></div>
+<div id="note" role="alert" hidden></div>
+
+<div class="dock" id="dock">
+  <button id="dockbtn" aria-label="Show or hide chat">▼</button>
+  <div id="chat" aria-live="polite"></div>
+  <div class="row"><textarea id="msg" rows="1" placeholder="Talk or type to JARVIS…" aria-label="Message"></textarea><button id="send">Send</button></div>
+  <div class="btns">
+    <button id="talk">🎙 Talk</button><button id="cam" aria-label="Camera hologram">📷</button><button id="flip" aria-label="Flip camera">🔄</button><button id="brief" aria-label="Briefing">☀︎</button><button id="lists" aria-label="Tasks, reminders and memory">☰</button>
+  </div>
+</div>
+
+<div class="sheet" id="settings" hidden>
+  <h2>SETTINGS <button id="closeset" aria-label="Close settings">×</button></h2>
+  <label for="engine">ENGINE</label>
+  <select id="engine"><option value="auto">Auto: graphics chip if it works, else processor</option><option value="gpu">Graphics chip (WebGPU): faster, newer devices</option><option value="cpu">Processor: slower, works on older devices</option></select>
+  <label for="model">BRAIN (runs on this device, free, private)</label>
+  <select id="model"></select>
+  <button id="loadbrain" style="width:100%;margin-top:10px;background:#7a5a10;border-color:#ffc94d">⬇ Load brain</button>
+  <div class="bar" id="brainbar" hidden><div id="brainfill"></div></div>
+  <p class="muted" id="brainmsg">The first load downloads the brain once (use Wi-Fi). After that it starts from your device in seconds and works offline.</p>
+  <div class="g2">
+    <div><label for="voice">VOICE</label><select id="voice"></select></div>
+    <div><label for="addr">CALL ME</label><select id="addr"><option value="sir">Sir</option><option value="ma'am">Ma'am</option><option value="boss">Boss</option></select></div>
+  </div>
+  <p class="muted" id="voicetip" hidden>No British male voice on this device yet. On a Chromebook: Settings › Accessibility › Text-to-speech › Speech engine › Google text-to-speech, pick English (United Kingdom) and a male voice, then reload JARVIS.</p>
+  <label for="wit">WIT</label><select id="wit"><option value="low">Polite</option><option value="med">Dry wit (classic)</option><option value="high">Maximum sass</option></select>
+  <button id="clearchat" style="margin-top:14px">Clear conversation</button>
+  <p class="muted">Instant commands (no brain needed): “briefing”, “what time is it”, “15% of 80”, “convert 5 miles to km”, “add milk to my list”, “remind me in 10 minutes to…”, “set a timer for 5 minutes”, “remember that…”, “open YouTube”, “search for…”, “stop”.</p>
+  <p class="muted">Hologram: tap 📷, then pinch to grab the orb, pinch with both hands to resize, swipe an open hand to spin, hold a fist to reset. Fingers work too: drag, pinch, double-tap.</p>
+</div>
+
+<div class="sheet" id="listsheet" hidden>
+  <h2>TASKS · REMINDERS · MEMORY <button id="closelists" aria-label="Close">×</button></h2>
+  <h3>TASKS</h3><div id="l-todos"></div>
+  <h3>REMINDERS</h3><div id="l-rems"></div>
+  <h3>MEMORY BANK</h3><div id="l-notes"></div>
+  <p class="muted">Add things by voice: “add eggs to my list”, “remind me in 20 minutes to…”, “remember that…”. Reminders go off while this page is open.</p>
+</div>
+<script>
+/* ===== golden holographic orb (original design): rotating node-lattice sphere ===== */
+function makeOrb(cv,win){
+  win=win||window;
+  const ctx=cv.getContext('2d'),N=240,P=[],L=[];
+  for(let i=0;i<N;i++){const y=1-2*(i+.5)/N,r=Math.sqrt(1-y*y),t=i*2.399963;P.push([Math.cos(t)*r,y,Math.sin(t)*r])}
+  for(let i=0;i<N;i++)for(let j=i+1;j<N;j++){const a=P[i],b=P[j],d=(a[0]-b[0])**2+(a[1]-b[1])**2+(a[2]-b[2])**2;if(d<.085)L.push([i,j])}
+  const o={x:null,y:null,scale:1,rx:.35,ry:0,spin:.0045,vy:0,mode:'idle',reduced:win.matchMedia('(prefers-reduced-motion: reduce)').matches};
+  let W=0,H=0,dpr=1;
+  function fit(){dpr=Math.min(win.devicePixelRatio||1,2);const b=cv.getBoundingClientRect();W=b.width;H=b.height;cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);if(o.x===null){o.x=W/2;o.y=H/2}}
+  const ro=new win.ResizeObserver(fit);ro.observe(cv);fit();let alive=true;o.stop=()=>{alive=false;ro.disconnect()};
+  o.radius=()=>Math.min(W,H)*.3*o.scale;
+  o.reset=()=>{o.x=W/2;o.y=H/2;o.scale=1;o.vy=0};
+  function frame(t){
+    const m=o.mode,sp=m==='thinking'?.03:m==='listening'?.012:m==='speaking'?.009:o.spin;
+    o.ry+=(o.reduced?0:sp)+o.vy;o.vy*=.95;
+    const R=o.radius(),pulse=m==='speaking'?1+.06*Math.sin(t/90)+.04*Math.sin(t/37):1+.02*Math.sin(t/700);
+    ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);ctx.globalCompositeOperation='lighter';
+    const cx=o.x,cy=o.y;
+    /* halo */
+    let g=ctx.createRadialGradient(cx,cy,R*.1,cx,cy,R*1.9);g.addColorStop(0,'rgba(255,190,40,.35)');g.addColorStop(.45,'rgba(255,150,0,.12)');g.addColorStop(1,'rgba(255,120,0,0)');
+    ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,R*1.9,0,7);ctx.fill();
+    /* lattice */
+    const cY=Math.cos(o.ry),sY=Math.sin(o.ry),cX=Math.cos(o.rx),sX=Math.sin(o.rx),Q=new Array(N);
+    for(let i=0;i<N;i++){const p=P[i];let x=p[0]*cY+p[2]*sY,z=-p[0]*sY+p[2]*cY,y=p[1]*cX-z*sX;z=p[1]*sX+z*cX;Q[i]=[cx+x*R*pulse,cy+y*R*pulse,z]}
+    ctx.lineWidth=1;
+    for(const [i,j] of L){const a=Q[i],b=Q[j],d=(a[2]+b[2])/2,al=.08+.32*(d+1)/2;ctx.strokeStyle=`rgba(255,${180+Math.round(40*(d+1)/2)},60,${al})`;ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke()}
+    for(const q of Q){const f=(q[2]+1)/2;ctx.fillStyle=`rgba(255,${200+Math.round(50*f)},${90+Math.round(110*f)},${.25+.7*f})`;ctx.beginPath();ctx.arc(q[0],q[1],.8+1.8*f*o.scale,0,7);ctx.fill()}
+    /* orbit rings */
+    for(let k=0;k<3;k++){ctx.save();ctx.translate(cx,cy);ctx.rotate(o.ry*(k%2?-.6:.8)+k*1.05);ctx.scale(1,.28+.12*k);ctx.strokeStyle=`rgba(255,200,80,${.22-.05*k})`;ctx.lineWidth=1.4;ctx.beginPath();ctx.arc(0,0,R*(1.22+.14*k),0,7);ctx.stroke();ctx.restore()}
+    /* core */
+    const cr=R*(.3+(m==='listening'?.05:0))*pulse;g=ctx.createRadialGradient(cx,cy,0,cx,cy,cr);
+    g.addColorStop(0,'rgba(255,255,235,1)');g.addColorStop(.35,'rgba(255,225,120,.95)');g.addColorStop(.75,'rgba(255,170,20,.5)');g.addColorStop(1,'rgba(255,140,0,0)');
+    ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,cr,0,7);ctx.fill();
+    ctx.globalCompositeOperation='source-over';
+    if(alive)win.requestAnimationFrame(frame);
+  }
+  win.requestAnimationFrame(frame);
+  return o;
+}
+
+/* ---- duration words ---- */
+const NUMW={a:1,an:1,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,fifteen:15,twenty:20,thirty:30,forty:40,'forty five':45,fifty:50,sixty:60,ninety:90};
+function parseDur(s){
+  s=s.toLowerCase().replace(/half an hour/g,'30 minutes').replace(/an hour and a half/g,'90 minutes').replace(/a couple of/g,'2').replace(/a few/g,'3');
+  let tot=0,m;const re=/(\d+(?:\.\d+)?|forty five|[a-z]+)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?)\b/g;
+  while((m=re.exec(s))){const n=/^\d/.test(m[1])?parseFloat(m[1]):NUMW[m[1]];if(n==null)continue;const u=m[2][0];tot+=n*(u==='s'?1:u==='m'?60:u==='h'?3600:86400)}
+  return tot;
+}
+
+/* ================= calculator ================= */
+function calc(src){
+  let s=src.toLowerCase().replace(/,(?=\d{3})/g,'')
+    .replace(/square root of\s*(\d+(?:\.\d+)?)/g,(_,n)=>String(Math.sqrt(+n)))
+    .replace(/(\d)\s*(?:percent|%)\s*of\s*/g,'$1%*').replace(/percent/g,'%')
+    .replace(/multiplied by|times|×|\bx\b/g,'*').replace(/divided by|over|÷/g,'/').replace(/plus/g,'+').replace(/minus/g,'-')
+    .replace(/to the power of|\bpower\b/g,'^').replace(/squared/g,'^2').replace(/cubed/g,'^3').replace(/[?=]/g,'').trim();
+  if(!/^[\d.\s+\-*/^%()]+$/.test(s)||!/\d/.test(s)||(!/[+\-*/^%]/.test(s.replace(/^-/,''))&&!/square root/.test(src.toLowerCase())))return null;
+  const tk=s.match(/\d*\.?\d+|[+\-*/^%()]/g);let i=0;
+  const peek=()=>tk[i],eat=()=>tk[i++];
+  const expr=()=>{let v=term();while(peek()==='+'||peek()==='-'){const o=eat(),r=term();v=o==='+'?v+r:v-r}return v};
+  const term=()=>{let v=pow();while(peek()==='*'||peek()==='/'){const o=eat(),r=pow();v=o==='*'?v*r:v/r}return v};
+  const pow=()=>{const b=un();if(peek()==='^'){eat();return Math.pow(b,pow())}return b};
+  const un=()=>{if(peek()==='-'){eat();return -un()}if(peek()==='+'){eat();return un()}return prim()};
+  const prim=()=>{let v;if(peek()==='('){eat();v=expr();if(eat()!==')')throw 0}else{const t=eat();v=parseFloat(t);if(isNaN(v))throw 0}if(peek()==='%'){eat();v/=100}return v};
+  try{const v=expr();if(i!==tk.length||!isFinite(v))return null;return v}catch(e){return null}
+}
+const fmtN=v=>{const a=Math.abs(v);return v.toLocaleString(undefined,{maximumFractionDigits:a>=100?2:a>=1?4:6})};
+
+/* ================= unit converter ================= */
+const U={};
+const add=(g,f,...names)=>names.forEach(n=>U[n]={g,f});
+add('len',1,'m','meter','metre','meters','metres');add('len',1000,'km','kilometer','kilometre','kilometers','kilometres','k');add('len',.01,'cm','centimeter','centimetre','centimeters','centimetres');add('len',.001,'mm','millimeter','millimetre','millimeters','millimetres');
+add('len',1609.344,'mi','mile','miles');add('len',.3048,'ft','foot','feet');add('len',.0254,'in','inch','inches');add('len',.9144,'yd','yard','yards');
+add('mass',1,'kg','kilogram','kilograms','kilo','kilos');add('mass',.001,'g','gram','grams');add('mass',.45359237,'lb','lbs','pound','pounds');add('mass',.028349523125,'oz','ounce','ounces');add('mass',6.35029318,'st','stone','stones');
+add('vol',1,'l','liter','litre','liters','litres');add('vol',.001,'ml','milliliter','millilitre','milliliters','millilitres');add('vol',3.785411784,'gal','gallon','gallons');add('vol',.946352946,'qt','quart','quarts');add('vol',.473176473,'pt','pint','pints');
+add('vol',.2365882365,'cup','cups');add('vol',.0295735296,'fl oz','fluid ounce','fluid ounces');add('vol',.0147867648,'tbsp','tablespoon','tablespoons');add('vol',.00492892159,'tsp','teaspoon','teaspoons');
+add('spd',.44704,'mph','miles per hour');add('spd',1/3.6,'kph','km/h','kmh','kilometers per hour','kilometres per hour');add('spd',1,'m/s','meters per second');add('spd',.514444,'knot','knots');
+add('tmp',0,'c','°c','celsius','centigrade');add('tmp',0,'f','°f','fahrenheit');add('tmp',0,'kelvin');
+add('dat',1,'b','byte','bytes');add('dat',1e3,'kb','kilobyte','kilobytes');add('dat',1e6,'mb','megabyte','megabytes');add('dat',1e9,'gb','gigabyte','gigabytes');add('dat',1e12,'tb','terabyte','terabytes');
+const unit=s=>{s=s.trim().toLowerCase().replace(/^(?:degrees?|deg)\s+/,'').replace(/^(?:a|an|one)\s+/,'').replace(/\.$/,'');return U[s]?{...U[s],n:s}:null};
+const toC=(v,n)=>/^f|fahr/.test(n)?(v-32)*5/9:n==='kelvin'?v-273.15:v,fromC=(v,n)=>/^f|fahr/.test(n)?v*9/5+32:n==='kelvin'?v+273.15:v;
+function convert(q){
+  q=q.toLowerCase().replace(/[?]/g,'').trim();let m,amt,a,b;
+  if((m=q.match(/^how many (.+?) (?:are )?(?:in|per) (?:a |an |one )?(-?[\d.,]+)?\s*(.+)$/))){amt=m[2]?parseFloat(m[2].replace(/,/g,'')):1;a=m[3];b=m[1]}
+  else if((m=q.match(/^(?:convert |what(?:'s| is) )?(-?[\d.,]+)\s*(.+?)\s+(?:to|in|into|as)\s+(.+)$/))){amt=parseFloat(m[1].replace(/,/g,''));a=m[2];b=m[3]}
+  else return null;
+  const A=unit(a),B=unit(b);if(!A||!B||A.g!==B.g||isNaN(amt))return null;
+  const v=A.g==='tmp'?fromC(toC(amt,A.n),B.n):amt*A.f/B.f;
+  return `${fmtN(amt)} ${a.trim()} is ${fmtN(v)} ${b.trim()}`;
+}
+
+
+{
+const $=id=>document.getElementById(id);
+const LS={get:(k,d)=>{try{return localStorage.getItem(k)??d}catch(e){return d}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
+const J=(k,d)=>{try{return JSON.parse(LS.get(k,''))??d}catch(e){return d}};
+const save=(k,v)=>LS.set(k,JSON.stringify(v));
+const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const touch=matchMedia('(pointer:coarse)').matches;
+const embedded=(()=>{try{return window.self!==window.top}catch(e){return true}})();
+let statusEl=$('status'),busy=false,listening=false,stage=null;
+const st=t=>{statusEl.textContent=t;if(stage&&stage.orb)stage.orb.mode=/SPEAK/.test(t)?'speaking':/LISTEN/.test(t)?'listening':/THINK|LOADING BRAIN/.test(t)?'thinking':'idle'};
+const ready=()=>st(listening?'● LISTENING…':brain?'● ONLINE':'● BRAIN NOT LOADED');
+function sheet(id,show){$(id).hidden=!show}
+
+/* ================= settings ================= */
+let S=Object.assign({addr:'sir',wit:'med',model:'',engine:'auto'},J('jb_set',{}));
+const addr=()=>S.addr,Addr=()=>S.addr[0].toUpperCase()+S.addr.slice(1);
+for(const k of ['addr','wit']){$(k).value=S[k];$(k).onchange=()=>{S[k]=$(k).value;save('jb_set',S)}}
+
+/* ================= voice: British male ================= */
+const SS='speechSynthesis' in window?speechSynthesis:null;
+const MALE=['Daniel (Enhanced)','Arthur (Enhanced)','Google UK English Male','Daniel','Arthur','Oliver','George','Ryan','Thomas','Elliot','Alfie','Noah','Rishi','Male'];
+const FEMALE=/female|kate|serena|stephanie|martha|hazel|libby|sonia|maisie|susan|fiona|moira|tessa|karen|samantha|victoria|bella|amy|emma|olivia|mia|abbie|hollie|lily|millie/i;
+let voice=null,keep=[];
+function pickVoice(){
+  if(!SS)return;const all=SS.getVoices();
+  const gb=all.filter(v=>(/en[-_]GB/i.test(v.lang)||/UK|British/i.test(v.name))&&!FEMALE.test(v.name));
+  const rank=v=>{const i=MALE.findIndex(p=>v.name.includes(p));return i<0?99:i};gb.sort((a,b)=>rank(a)-rank(b));
+  const sel=$('voice');sel.innerHTML='';
+  gb.forEach(v=>{const o=document.createElement('option');o.value=v.name;o.textContent=v.name;sel.append(o)});
+  if(!gb.length){ /* no British male voice: offer every English voice, likely-male and British first */
+    const MAN=/male|daniel|arthur|oliver|george|ryan|thomas|david|mark|guy|james|fred|alex|tom|rjs|gbd|gbc|-x-.*m\b/i;
+    const en=all.filter(v=>/^en/i.test(v.lang)&&!FEMALE.test(v.name)).sort((a,b)=>(MAN.test(b.name)-MAN.test(a.name))||(/GB/i.test(b.lang)-/GB/i.test(a.lang)));
+    en.forEach(v=>{const o=document.createElement('option');o.value=v.name;o.textContent=v.name+' (closest available)';sel.append(o);gb.push(v)});
+    if(!gb.length){const o=document.createElement('option');o.value='';o.textContent=all.length?'No English voice found':'Loading voices…';sel.append(o)}
+  }
+  const saved=LS.get('jb_voice','');sel.value=gb.some(v=>v.name===saved)?saved:(gb[0]?.name||'');
+  voice=gb.find(v=>v.name===sel.value)||null;
+  $('voicetip').hidden=!all.length||gb.some(v=>/en[-_]GB/i.test(v.lang)&&!FEMALE.test(v.name));
+}
+if(SS){pickVoice();SS.onvoiceschanged=pickVoice}
+$('voice').onchange=()=>{LS.set('jb_voice',$('voice').value);pickVoice();say('Voice systems updated, '+addr()+'.')};
+const clean=t=>t.replace(/```[\s\S]*?```/g,' the code is on screen. ').replace(/[*_#`>]+/g,'').replace(/\s*https?:\/\/\S+/g,'');
+function queue(text){
+  const t=clean(text).trim();if(!SS||!t)return;
+  const u=new SpeechSynthesisUtterance(t);keep.push(u);if(keep.length>30)keep.shift();
+  if(voice){u.voice=voice;u.lang=voice.lang}else u.lang='en-GB';
+  u.rate=1;u.pitch=.88;
+  u.onstart=()=>st('● SPEAKING');u.onend=u.onerror=()=>setTimeout(()=>{if(!SS.speaking&&!SS.pending&&!busy)ready()},60);
+  try{SS.resume();SS.speak(u)}catch(e){}
+}
+function hush(){try{SS&&SS.cancel()}catch(e){}}
+function say(t){hush();queue(t)}
+let unlocked=false;
+const unlock=()=>{if(unlocked||!SS)return;unlocked=true;try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;SS.speak(u)}catch(e){}};
+addEventListener('pointerdown',unlock,true);addEventListener('keydown',unlock,true);
+
+/* ================= chat log (saved) ================= */
+const chat=$('chat');let LOG=J('jb_log',[]),history=J('jb_hist',[]);
+function mkLink(t,u){const a=document.createElement('a');a.href=u;a.target='_blank';a.rel='noopener';a.textContent=t;return a}
+function draw(e){
+  const d=document.createElement('div');d.className='m '+(e.w==='YOU'?'u':'j');
+  if(e.u&&/^https:\/\//.test(e.u))d.append(mkLink(e.t,e.u));
+  else String(e.t).split(/(https:\/\/[^\s<>"')\]]+)/).forEach((p,i)=>{if(i%2){const u=p.replace(/[.,;:!?]+$/,'');d.append(mkLink(u.length>48?u.slice(0,45)+'…':u,u),p.slice(u.length))}else if(p)d.append(p)});
+  chat.append(d);chat.scrollTop=chat.scrollHeight;return d;
+}
+function renderLog(){chat.textContent='';(LOG.length?LOG:[{w:'JARVIS',t:'Good day, '+addr()+'. Load my brain from the ⚙︎ menu and I am at your service.'}]).forEach(draw)}
+function log(w,t,u){const e={w,t};if(u)e.u=u;LOG.push(e);LOG=LOG.slice(-80);save('jb_log',LOG);return draw(e)}
+$('clearchat').onclick=()=>{LOG=[];history=[];save('jb_log',LOG);save('jb_hist',history);renderLog();say('Conversation cleared.')};
+
+/* ================= memory, tasks, reminders ================= */
+const notes=()=>J('jb_notes',[]);
+function saveNote(t){const a=notes();a.unshift(t);save('jb_notes',a.slice(0,30));renderLists()}
+let TODO=J('jb_todos',[]),REM=J('jb_rems',[]);
+const saveTodos=()=>{save('jb_todos',TODO);renderLists()},saveRems=()=>{save('jb_rems',REM);renderLists()};
+const openTodos=()=>TODO.filter(t=>!t.done).map(t=>t.text);
+function addTodo(t){t=String(t).trim().slice(0,200);if(!t)return;TODO.push({text:t,done:false});saveTodos()}
+function completeTodo(t){const q=t.toLowerCase();const x=TODO.find(o=>!o.done&&o.text.toLowerCase().includes(q));if(!x)return null;x.done=true;saveTodos();return x.text}
+const sayDur=sec=>{const h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),s=Math.round(sec%60),p=[];if(h)p.push(h+' hour'+(h>1?'s':''));if(m)p.push(m+' minute'+(m>1?'s':''));if(s&&!h)p.push(s+' second'+(s>1?'s':''));return p.join(' and ')||'a moment'};
+function addRem(text,sec){sec=Math.max(1,Math.round(sec));REM.push({id:Date.now()+Math.random(),text:String(text).slice(0,200),due:Date.now()+sec*1000});saveRems();return sec}
+function checkRems(first){
+  const now=Date.now(),due=REM.filter(r=>r.due<=now);if(!due.length)return;
+  REM=REM.filter(r=>r.due>now);saveRems();
+  due.forEach(r=>{const m=first&&now-r.due>5000?`${Addr()}, while you were away: ${r.text}.`:/^timer/i.test(r.text)?`${Addr()}, your ${r.text.toLowerCase()} is up.`:`${Addr()}, a reminder: ${r.text}.`;log('JARVIS',m);queue(m)});
+}
+function renderLists(){
+  const box=(id,items,del)=>{const el=$(id);el.textContent='';if(!items.length){const p=document.createElement('p');p.className='muted';p.textContent='Nothing yet.';el.append(p);return}
+    items.forEach((it,i)=>{const d=document.createElement('div');d.className='item';const s=document.createElement('span');s.textContent=it;const b=document.createElement('button');b.textContent='×';b.className='x';b.setAttribute('aria-label','Delete');b.onclick=()=>del(i);d.append(s,b);el.append(d)})};
+  const open=TODO.map((t,i)=>({t,i})).filter(o=>!o.t.done);
+  box('l-todos',open.map(o=>o.t.text),k=>{TODO.splice(open[k].i,1);saveTodos()});
+  const rs=REM.slice().sort((a,b)=>a.due-b.due);
+  box('l-rems',rs.map(r=>`${r.text} — ${new Date(r.due).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}`),k=>{REM=REM.filter(x=>x.id!==rs[k].id);saveRems()});
+  box('l-notes',notes(),k=>{const a=notes();a.splice(k,1);save('jb_notes',a);renderLists()});
+}
+function briefing(){
+  const d=new Date(),h=d.getHours(),g=h<12?'Good morning':h<18?'Good afternoon':'Good evening',t=openTodos(),r=REM.slice().sort((a,b)=>a.due-b.due);
+  return [`${g}, ${addr()}. It is ${d.toLocaleDateString([], {weekday:'long',month:'long',day:'numeric'})}, ${d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}.`,
+    t.length?`You have ${t.length} task${t.length>1?'s':''}: ${t.slice(0,5).join('; ')}.`:'Your task list is clear.',
+    r.length?`Next reminder: ${r[0].text}, in ${sayDur((r[0].due-Date.now())/1000)}.`:'',
+    'What shall we do first?'].filter(Boolean).join(' ');
+}
+
+/* ================= on-device brain (WebLLM) ================= */
+const BRAINS=[
+  {id:'Qwen2.5-0.5B-Instruct',label:'Tiny — ~0.4 GB, fastest',mb:400},
+  {id:'Llama-3.2-1B-Instruct',label:'Small — ~0.9 GB, best for iPhone',mb:900},
+  {id:'Qwen2.5-1.5B-Instruct',label:'Medium — ~1.1 GB, newer iPhones',mb:1100},
+  {id:'Llama-3.2-3B-Instruct',label:'Large — ~2 GB, computers',mb:2000}
+];
+const sel=$('model');BRAINS.forEach(b=>{const o=document.createElement('option');o.value=b.id;o.textContent=b.label;sel.append(o)});
+sel.value=S.model||(touch||isIOS?'Llama-3.2-1B-Instruct':'Llama-3.2-3B-Instruct');
+let webllm=null,brain=null,loading=false;
+$('engine').value=S.engine||'auto';
+const CPU_MODELS={small:{url:'https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf',name:'Qwen2.5 0.5B (processor)'},
+  big:{url:'https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf',name:'Qwen2.5 1.5B (processor)'}};
+const prog=(pct,txt)=>{$('brainfill').style.width=Math.max(0,Math.min(100,pct))+'%';$('brainmsg').textContent=txt};
+async function gpuOK(){if(!navigator.gpu)return false;try{return !!(await navigator.gpu.requestAdapter())}catch(e){return false}}
+async function loadGPU(want){
+  if(!webllm){for(const u of ['https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm/+esm','https://esm.run/@mlc-ai/web-llm']){try{webllm=await import(u);if(webllm.CreateMLCEngine)break;webllm=null}catch(e){}}
+    if(!webllm)throw new Error('Failed to fetch the AI engine');}
+  let f16=false;try{const ad=await navigator.gpu.requestAdapter();f16=!!(ad&&ad.features.has('shader-f16'))}catch(e){}
+  const list=(webllm.prebuiltAppConfig&&webllm.prebuiltAppConfig.model_list)||[],pick=q=>list.find(x=>x.model_id===`${want}-${q}-MLC`);
+  const entry=(f16&&pick('q4f16_1'))||pick('q4f32_1')||pick('q4f16_1')||list.find(x=>x.model_id.startsWith(want));
+  if(!entry)throw new Error('That brain is not in this engine version');
+  const appConfig={...webllm.prebuiltAppConfig,useIndexedDBCache:location.protocol==='file:'||!('caches' in window)};
+  const eng=await webllm.CreateMLCEngine(entry.model_id,{appConfig,initProgressCallback:p=>prog(Math.round((p.progress||0)*100),`Downloading brain (graphics chip): ${Math.round((p.progress||0)*100)}%`)});
+  return {name:entry.model_id.replace(/-MLC$/,'')+' (graphics chip)',unload:()=>eng.unload(),
+    chat:async(msgs,max,on)=>{let t='';const s=await eng.chat.completions.create({messages:msgs,stream:true,temperature:.7,max_tokens:max});
+      for await(const c of s){const d=c.choices&&c.choices[0]&&c.choices[0].delta&&c.choices[0].delta.content;if(d){t+=d;on(t)}}return t}};
+}
+/* show elapsed time while the brain starts; give up after 6 minutes */
+async function startTimed(fn){
+  const t0=Date.now();const tick=()=>{const s=Math.round((Date.now()-t0)/1000);
+    prog(100,`Starting the brain… ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')} so far. Older devices can take 2–3 minutes; keep this tab in front.`+(s>240?' This is taking unusually long: if it passes 6 minutes, reload and try again with other tabs closed.':''))};
+  tick();const iv=setInterval(tick,1000);
+  try{return await Promise.race([fn(),new Promise((_,rej)=>setTimeout(()=>rej(new Error('The brain took too long to start (over 6 minutes). This device may not have enough free memory: close other tabs and apps, reload, and try again.')),360000))])}
+  finally{clearInterval(iv)}
+}
+async function loadCPU(size){
+  let W=null,base='';
+  for(const v of ['2','2.3.1','2.2.1']){for(const p of ['esm/index.js','+esm']){if(W)break;try{const mod=await import(`https://cdn.jsdelivr.net/npm/@wllama/wllama@${v}/${p}`);if(mod.Wllama){W=mod.Wllama;base=`https://cdn.jsdelivr.net/npm/@wllama/wllama@${v}/esm/`}}catch(e){}}if(W)break}
+  if(!W)throw new Error('Failed to fetch the processor engine');
+  const w=new W({'single-thread/wllama.wasm':base+'single-thread/wllama.wasm','multi-thread/wllama.wasm':base+'multi-thread/wllama.wasm'});
+  const M=CPU_MODELS[size];
+  const direct=async()=>{ /* no saving: fetch into memory, then load */
+    const r=await fetch(M.url);if(!r.ok)throw new Error('Failed to fetch the brain ('+r.status+')');
+    const total=+r.headers.get('content-length')||0,rd=r.body.getReader(),parts=[];let got=0;
+    for(;;){const {done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;const pct=total?Math.round(got/total*100):0;prog(pct,`Downloading brain (processor): ${pct}% of ${Math.round((total||got)/1048576)} MB. Opened from a file, so it downloads each time.`)}
+    let blob=new Blob(parts);parts.length=0;
+    await startTimed(()=>w.loadModel([blob],{n_ctx:1024,n_batch:256}));blob=null;
+  };
+  if(location.protocol==='file:')await direct();
+  else{try{await w.loadModelFromUrl(M.url,{n_ctx:1024,n_batch:256,progressCallback:({loaded,total})=>{const pct=total?Math.round(loaded/total*100):0;prog(pct,`Downloading brain (processor): ${pct}%${total?` of ${Math.round(total/1048576)} MB`:''}`)}})}
+    catch(e){if(/unsafe|SecurityError|storage|quota/i.test(String(e&&(e.name+' '+e.message))))await direct();else throw e}}
+  const chatml=msgs=>msgs.map(x=>`<|im_start|>${x.role}\n${x.content}<|im_end|>\n`).join('')+'<|im_start|>assistant\n';
+  const cut=t=>t.split(/<\|im_end\|>|<\|im_start\|>|<\|endoftext\|>/)[0];
+  return {name:M.name,unload:()=>w.exit&&w.exit(),
+    chat:async(msgs,max,on)=>{let last='';const r=await w.createCompletion(chatml(msgs),{nPredict:Math.min(max,200),sampling:{temp:.7,top_k:40,top_p:.9},
+      onNewToken:(tok,piece,cur)=>{if(typeof cur==='string'){last=cut(cur);on(last)}}});return cut(typeof r==='string'?r:last)}};
+}
+async function loadBrain(auto){
+  if(loading)return;
+  if(embedded||(location.protocol==='file:'&&isIOS)){$('brainmsg').textContent='This page is open inside a preview, which blocks the brain download (that causes “Failed to fetch”). Download the file and open it straight in Chrome (on a Chromebook: open the Files app and double-click it), or use your GitHub Pages link.';st('● OPEN OUTSIDE THE PREVIEW');return}
+  loading=true;$('loadbrain').disabled=true;const want=sel.value,eng=$('engine').value;S.model=want;S.engine=eng;save('jb_set',S);
+  st('● LOADING BRAIN…');$('brainbar').hidden=false;prog(0,'Checking this device…');
+  const small=/0\.5B|1B/.test(want);let err=null;
+  try{
+    if(brain){try{await brain.unload()}catch(e){}brain=null}
+    const useGPU=eng==='gpu'||(eng==='auto'&&location.protocol!=='file:'&&await gpuOK());
+    if(useGPU){try{brain=await loadGPU(want)}catch(e){err=e;console.error(e);if(eng==='gpu')throw e;prog(0,'The graphics chip could not run the brain, switching to the processor…')}}
+    if(!brain)brain=await loadCPU(small||eng==='auto'?'small':'big');
+    LS.set('jb_loaded','1');prog(100,'Brain online: '+brain.name+'. Next time it loads from this device without downloading.');st('● ONLINE');
+    if(!auto){const m=`Brain online. Good to see you, ${addr()}. What can I do for you?`;log('JARVIS',m);say(m);sheet('settings',false)}
+  }catch(e){
+    console.error(e);brain=null;const msg=String(e&&e.message||e);
+    $('brainmsg').textContent=/failed to fetch|networkerror|load failed/i.test(msg)?'The brain could not download (“'+msg.slice(0,60)+'”). Usually this means the page was opened inside a preview instead of directly in Chrome or Safari, the internet dropped, or an ad blocker is blocking huggingface.co or cdn.jsdelivr.net. Fix that and tap Load brain again.':
+      /unsafe for access|SecurityError/i.test(msg)?'Chrome blocks saving when the page is opened from a file. Set Engine to Processor and try again, or open JARVIS from its https:// web address (GitHub Pages).':/memory|OOM|lost|allocation/i.test(msg)?'Chrome ran out of memory for this tab while starting the brain. Close other tabs and try once more; if it happens again, opening JARVIS from its https:// web address (GitHub Pages) avoids this because the brain loads from storage instead of memory.':'Could not load the brain.';
+    $('brainmsg').textContent+=' Technical detail: '+msg.slice(0,200);
+    st('● BRAIN FAILED');
+  }finally{loading=false;$('loadbrain').disabled=false}
+}
+$('loadbrain').onclick=()=>loadBrain(false);
+
+function persona(){
+  const wit={low:'Be courteous; humour only rarely.',med:'Use dry, understated British wit.',high:'Be playfully sardonic with frequent deadpan quips, while staying helpful.'}[S.wit];
+  const mem=notes(),t=openTodos();
+  return `You are JARVIS, a personal AI assistant with the manner of a refined British butler: calm, precise, loyal. ${wit} Address the user as "${addr()}". Your replies are spoken aloud: keep them short (one to three sentences) unless asked for detail, with no markdown, lists or emoji. Be genuinely helpful and honest. You run entirely on the user's device, so you cannot browse the internet or know today's news; say so if asked about current events. The current date and time is ${new Date().toLocaleString()}.`+(mem.length?`\nThings to remember about the user: ${mem.join('; ')}.`:'')+(t.length?`\nThe user's open tasks: ${t.join('; ')}.`:'');
+}
+async function askBrain(q){
+  if(!brain){const m=loading?`Still warming up my brain, ${addr()}. One moment.`:`My brain isn't loaded yet, ${addr()}. Open ⚙︎ and tap Load brain.`;log('JARVIS',m);say(m);if(!loading)sheet('settings',true);return}
+  if(busy)return;busy=true;hush();
+  history.push({role:'user',content:q});history=history.slice(-12);
+  const d=draw({w:'JARVIS',t:'…'});st('● THINKING');let text='',spoken=0;
+  try{
+    text=await brain.chat([{role:'system',content:persona()},...history],260,t=>{
+      text=t;d.textContent=t;chat.scrollTop=chat.scrollHeight;
+      const rest=t.slice(spoken),re=/[.!?…:;][)"'”’\]]*\s+|\n+/g;let end=-1,mm;while((mm=re.exec(rest)))end=mm.index+mm[0].length;
+      if(end>0){queue(rest.slice(0,end));spoken+=end}
+    })||text;
+    text=text.trim()||`Done, ${addr()}.`;if(spoken<text.length)queue(text.slice(spoken));
+    history.push({role:'assistant',content:text});
+  }catch(e){
+    console.error(e);history.pop();text=/memory|lost/i.test(String(e))?`I've run out of memory, ${addr()}. Try a smaller brain in settings.`:`Something went awry, ${addr()}. Please try again.`;say(text);
+  }finally{
+    d.remove();log('JARVIS',text);save('jb_hist',history);busy=false;if(!SS||(!SS.speaking&&!SS.pending))ready();
+  }
+}
+
+/* ================= commands (instant, no AI needed) ================= */
+const SITES={youtube:'https://www.youtube.com',google:'https://www.google.com',gmail:'https://mail.google.com',maps:'https://maps.google.com',reddit:'https://www.reddit.com',github:'https://github.com',unity:'https://unity.com','unity docs':'https://docs.unity3d.com',claude:'https://claude.ai/new',netflix:'https://www.netflix.com',spotify:'https://open.spotify.com',amazon:'https://www.amazon.com',twitch:'https://www.twitch.tv',wikipedia:'https://www.wikipedia.org',x:'https://x.com',twitter:'https://x.com',instagram:'https://www.instagram.com',discord:'https://discord.com/app',steam:'https://store.steampowered.com',news:'https://news.google.com'};
+function handle(t){
+  let q=t.trim();if(!q)return;log('YOU',q);
+  let low=q.toLowerCase().replace(/[.!]+$/,'').replace(/^(hey |ok |okay )?jarvis[, ]*/,'').replace(/^(please|can you|could you|would you)\s+/,'').replace(/\s+please$/,'').trim();
+  const lq=low.replace(/\?$/,'');let m;const done=r=>{log('JARVIS',r);say(r)};
+  if(/^(stop|quiet|shut up|that's enough|silence)$/.test(lq)){hush();ready();return}
+  if(/\bbriefing\b|^brief me|^what's my day/.test(lq))return done(briefing());
+  if(/^(what time is it|what's the time|time)$/.test(lq))return done(`It is ${new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}, ${addr()}.`);
+  if(/^(what's the date|what is the date|what day is it|what's today)/.test(lq))return done(`Today is ${new Date().toLocaleDateString([], {weekday:'long',month:'long',day:'numeric',year:'numeric'})}.`);
+  if(/^remember that /.test(low)&&(m=q.match(/remember that (.+)/i))){saveNote(m[1].replace(/[.!]+$/,''));return done(`Noted, ${addr()}.`)}
+  if((m=lq.match(/^(?:add|put)\s+(.+?)\s+(?:to|on)\s+(?:my\s+)?(?:to-?do\s+|to do\s+|shopping\s+)?(?:list|tasks)$/))){addTodo(m[1]);return done(`${m[1]} is on the list.`)}
+  if(/^(what's|what is|read|show)\s+(on\s+)?my\s+(to-?do\s+|to do\s+)?(list|tasks)|^what do i (have|need) to do/.test(lq)){const o=openTodos();return done(o.length?`You have ${o.length}: ${o.join('; ')}.`:`Your list is empty, ${addr()}.`)}
+  if((m=lq.match(/^(?:cross off|tick off|check off|complete|remove)\s+(.+?)(?:\s+(?:from my list|off my list|done))?$/))){const x=completeTodo(m[1]);if(x)return done(`${x}: done.`)}
+  if(/^clear (my )?(to-?do |to do )?(list|tasks)$/.test(lq)){TODO=[];saveTodos();return done('List cleared.')}
+  if((m=lq.match(/^remind me (?:in|after) (.+?) (?:to|about|that) (.+)$/))||((m=lq.match(/^remind me (?:to|about) (.+?) in (.+)$/))&&(m=[m[0],m[2],m[1]]))){const s=parseDur(m[1]);if(s){addRem(m[2],s);return done(`Very good. In ${sayDur(s)} I shall remind you to ${m[2]}.`)}}
+  if((m=lq.match(/^(?:set |start )?(?:a |an )?timer (?:for )?(.+)$/))||(m=lq.match(/^(?:set |start )(?:a |an )?(.+?) timer$/))){const s=parseDur(m[1]);if(s){addRem('Timer ('+sayDur(s)+')',s);return done(`Timer set for ${sayDur(s)}.`)}}
+  if((m=lq.match(/^(?:open|go to|link(?: me)?(?: to)?|take me to|pull up)\s+(?:the\s+)?(.+?)(?:\.com)?$/))&&SITES[m[1]]){log('JARVIS',m[1].replace(/\b\w/g,c=>c.toUpperCase())+' →',SITES[m[1]]);return say('It is on screen. Just tap it.')}
+  if((m=q.match(/search (?:for|up) (.+)/i))){const s=m[1].replace(/[.?!]+$/,'');log('JARVIS','Search: “'+s+'” →','https://www.google.com/search?q='+encodeURIComponent(s));return say('Your search is ready. Tap the link.')}
+  if(/^(weather|what's the weather|how's the weather)/.test(lq)){log('JARVIS','Weather near you →','https://www.google.com/search?q=weather+near+me');return say('The forecast is a tap away.')}
+  const c=convert(lq);if(c)return done(c+'.');
+  if((m=lq.match(/^(?:what's|what is|whats|calculate|how much is)\s+(.+)$/))||(m=[0,lq])){const v=calc(m[1]);if(v!==null)return done(`That comes to ${fmtN(v)}.`)}
+  askBrain(q);
+}
+$('send').onclick=()=>{const m=$('msg');handle(m.value);m.value='';if(touch)m.blur()};
+$('msg').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('send').click()}});
+$('brief').onclick=()=>{const b=briefing();log('JARVIS',b);say(b)};
+
+/* ================= talk: speech recognition (Safari uses Siri dictation) ================= */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null;
+$('talk').onclick=()=>{
+  if(listening&&rec){rec.stop();return}
+  hush();
+  if(!SR){$('msg').focus();st('● TAP THE 🎤 ON YOUR KEYBOARD');return}
+  rec=new SR();rec.lang='en-GB';rec.interimResults=true;rec.continuous=false;let fin='';
+  rec.onstart=()=>{listening=true;$('talk').classList.add('on');st('● LISTENING…')};
+  rec.onresult=e=>{let txt='';for(let i=0;i<e.results.length;i++){txt+=e.results[i][0].transcript;if(e.results[i].isFinal)fin=txt}$('msg').value=txt};
+  rec.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed')st(isIOS?'● TURN ON SIRI & DICTATION IN SETTINGS, OR TYPE':'● MICROPHONE BLOCKED');};
+  rec.onend=()=>{listening=false;$('talk').classList.remove('on');const t=($('msg').value||fin).trim();$('msg').value='';if(t)handle(t);else ready()};
+  try{rec.start()}catch(e){st('● COULD NOT START THE MIC')}
+};
+
+/* ================= hologram stage + camera hand tracking ================= */
+let facing='user';
+function makeStage(){
+  const S2={bg:$('bg'),hc:$('hands'),W:0,H:0,dpr:1};S2.bx=S2.bg.getContext('2d');S2.hx=S2.hc.getContext('2d');
+  S2.orb=makeOrb($('orb'));
+  S2.fit=()=>{S2.W=innerWidth;S2.H=innerHeight;S2.dpr=Math.min(devicePixelRatio||1,2);for(const c of [S2.bg,S2.hc]){c.width=S2.W*S2.dpr;c.height=S2.H*S2.dpr}};
+  addEventListener('resize',()=>{S2.fit();clampO()});S2.fit();return S2;
+}
+stage=makeStage();
+/* the orb sits in the upper part so the chat dock doesn't cover it */
+const homeY=()=>Math.max(120,stage.H*.32);
+stage.orb.y=homeY();stage.orb.scale=touch?.8:1;
+const resetOrb=()=>{stage.orb.reset();stage.orb.y=homeY();stage.orb.scale=touch?.8:1};
+const clampO=()=>{const o=stage.orb;o.x=Math.max(0,Math.min(stage.W,o.x));o.y=Math.max(0,Math.min(stage.H,o.y));o.scale=Math.max(.3,Math.min(3,o.scale))};
+{ /* finger / mouse control */
+  const cv=$('orb');let d=null,pz=null,lastTap=0;const pts=new Map();
+  cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);pts.set(e.pointerId,{x:e.clientX,y:e.clientY});const o=stage.orb;
+    if(pts.size===1){d={dx:o.x-e.clientX,dy:o.y-e.clientY,px:e.clientX,mv:false};const n=Date.now();if(n-lastTap<300){resetOrb();d=null}lastTap=n}
+    if(pts.size===2){const [a,b]=[...pts.values()];pz={d:Math.hypot(a.x-b.x,a.y-b.y),s:o.scale};d=null}});
+  cv.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId))return;pts.set(e.pointerId,{x:e.clientX,y:e.clientY});const o=stage.orb;
+    if(pz&&pts.size===2){const [a,b]=[...pts.values()];o.scale=pz.s*Math.hypot(a.x-b.x,a.y-b.y)/Math.max(10,pz.d);clampO();return}
+    if(!d)return;if(Math.abs(e.clientX-d.px)>2)d.mv=true;o.vy+=(e.clientX-d.px)*.0004;d.px=e.clientX;o.x=e.clientX+d.dx;o.y=e.clientY+d.dy;clampO()});
+  const end=e=>{pts.delete(e.pointerId);if(pts.size<2)pz=null;if(!pts.size)d=null};
+  cv.addEventListener('pointerup',end);cv.addEventListener('pointercancel',end);
+  cv.addEventListener('wheel',e=>{e.preventDefault();stage.orb.scale*=Math.exp(-e.deltaY*.0015);clampO()},{passive:false});
+}
+const v=$('v');let lm=null,camOn=false,lastT=-1;
+function camErr(e){
+  const n=e&&e.name;
+  return {NotAllowedError:isIOS?'Camera permission was blocked. Go to Settings › Apps › Safari › Camera › Allow, then reload.':'Camera permission was blocked. Allow it from the icon by the address bar, then reload.',
+    NotFoundError:'No camera found.',NotReadableError:'The camera is busy in another app. Close it and try again.'}[n]||('The camera could not start ('+(n||'unknown')+').');
+}
+async function startCam(){
+  if(embedded){note('Open this page directly in Safari or Chrome (not inside a preview) to use the camera.');return}
+  if(!window.isSecureContext||!navigator.mediaDevices){note(isIOS?'iPhone only allows the camera on a secure https:// web address. Open your GitHub Pages link in Safari.':'The camera needs a secure page. Open this from an https:// address.');return}
+  try{
+    const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,width:{ideal:1280},height:{ideal:720}},audio:false});
+    if(v.srcObject)v.srcObject.getTracks().forEach(t=>t.stop());v.srcObject=s;await v.play();camOn=true;$('cam').classList.add('on');
+  }catch(e){note(camErr(e));return}
+  if(lm)return;
+  st('● LOADING HAND TRACKING…');
+  try{
+    let vis=null,ver='';
+    for(const V of ['0.10.14','0.10.18','0.10.21']){for(const fn of ['vision_bundle.mjs','vision_bundle.js']){if(vis)break;try{vis=await import(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${V}/${fn}`);if(!vis.FilesetResolver)vis=null;else ver=V}catch(e){}}if(vis)break}
+    if(!vis)throw new Error('no library');
+    const files=await vis.FilesetResolver.forVisionTasks(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${ver}/wasm`);
+    const opts=d=>({baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',delegate:d},runningMode:'VIDEO',numHands:2,minHandDetectionConfidence:.6,minTrackingConfidence:.5});
+    try{lm=await vis.HandLandmarker.createFromOptions(files,opts('GPU'))}catch(e){lm=await vis.HandLandmarker.createFromOptions(files,opts('CPU'))}
+    ready();note('Hands online: pinch to grab the orb, pinch with both hands to resize, swipe an open hand to spin, hold a fist to reset.');
+  }catch(e){note('Camera works, but hand tracking could not download. Check your connection and try again. Fingers still work.');ready()}
+}
+function stopCam(){if(v.srcObject)v.srcObject.getTracks().forEach(t=>t.stop());v.srcObject=null;camOn=false;$('cam').classList.remove('on')}
+$('cam').onclick=()=>camOn?stopCam():startCam();
+$('flip').onclick=()=>{facing=facing==='user'?'environment':'user';if(camOn)startCam()};
+function note(m){$('note').textContent=m;$('note').hidden=false;clearTimeout(note.t);note.t=setTimeout(()=>{$('note').hidden=true},9000)}
+
+const D=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const scr=p=>({x:(facing==='user'?1-p.x:p.x)*stage.W,y:p.y*stage.H});
+function handInfo(h){const size=D(h[0],h[9])||.1,pinch=D(h[4],h[8])/size<.38,tips=[8,12,16,20];
+  return {pinch,fist:tips.every(i=>D(h[i],h[0])/size<1.05),open:!pinch&&tips.every(i=>D(h[i],h[0])/size>1.5),pp:scr({x:(h[4].x+h[8].x)/2,y:(h[4].y+h[8].y)/2}),palm:scr(h[9])}}
+let grab=null,two=null,fistT=0,lastPalm=null;
+function gestures(hs,now){
+  const o=stage.orb,pin=hs.filter(h=>h.pinch);
+  if(pin.length>=2){const a=pin[0].pp,b=pin[1].pp,d=Math.hypot(a.x-b.x,a.y-b.y),mid={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
+    if(!two)two={d,s:o.scale,mx:mid.x,my:mid.y,ox:o.x,oy:o.y};o.scale=two.s*d/Math.max(20,two.d);o.x=two.ox+(mid.x-two.mx);o.y=two.oy+(mid.y-two.my);grab=null}
+  else if(pin.length===1){two=null;const p=pin[0].pp;if(!grab)grab={dx:o.x-p.x,dy:o.y-p.y};o.x+=(p.x+grab.dx-o.x)*.6;o.y+=(p.y+grab.dy-o.y)*.6}
+  else{grab=null;two=null;const op=hs.find(h=>h.open);if(op){if(lastPalm)o.vy+=(op.palm.x-lastPalm.x)*.00025*(800/Math.max(200,stage.W));lastPalm=op.palm}else lastPalm=null;
+    if(hs.some(h=>h.fist)){if(!fistT)fistT=now;else if(now-fistT>1000){resetOrb();fistT=0}}else fistT=0}
+  clampO();
+}
+const CONN=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+function loop(){
+  const S2=stage,W=S2.W,H=S2.H,bx=S2.bx,hx=S2.hx,now=performance.now();
+  bx.setTransform(S2.dpr,0,0,S2.dpr,0,0);bx.clearRect(0,0,W,H);
+  if(camOn&&v.videoWidth){const s=Math.max(W/v.videoWidth,H/v.videoHeight),w=v.videoWidth*s,h=v.videoHeight*s;
+    bx.save();if(facing==='user'){bx.translate(W,0);bx.scale(-1,1)}bx.globalAlpha=.4;bx.drawImage(v,(W-w)/2,(H-h)/2,w,h);bx.restore();bx.fillStyle='rgba(3,6,11,.35)';bx.fillRect(0,0,W,H)}
+  hx.setTransform(S2.dpr,0,0,S2.dpr,0,0);hx.clearRect(0,0,W,H);
+  if(camOn&&lm&&v.readyState>=2&&v.currentTime!==lastT){
+    lastT=v.currentTime;let res=null;try{res=lm.detectForVideo(v,now)}catch(e){}
+    const s=Math.max(W/v.videoWidth,H/v.videoHeight),w=v.videoWidth*s,h=v.videoHeight*s,ox=(W-w)/2,oy=(H-h)/2;
+    const fitted=((res&&res.landmarks)||[]).map(hh=>hh.map(p=>({x:(p.x*w+ox)/W,y:(p.y*h+oy)/H})));
+    gestures(fitted.map(handInfo),now);
+    for(const hh of fitted){const P=hh.map(scr);hx.strokeStyle='rgba(120,220,255,.75)';hx.lineWidth=2;
+      for(const [a,b] of CONN){hx.beginPath();hx.moveTo(P[a].x,P[a].y);hx.lineTo(P[b].x,P[b].y);hx.stroke()}
+      for(const p of P){hx.fillStyle='#bff3ff';hx.beginPath();hx.arc(p.x,p.y,3,0,7);hx.fill()}}
+  }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+/* ================= sheets & start-up ================= */
+$('gear').onclick=()=>sheet('settings',$('settings').hidden);
+$('closeset').onclick=()=>sheet('settings',false);
+$('lists').onclick=()=>{renderLists();sheet('listsheet',$('listsheet').hidden)};
+$('closelists').onclick=()=>sheet('listsheet',false);
+$('dockbtn').onclick=()=>{$('dock').classList.toggle('min');$('dockbtn').textContent=$('dock').classList.contains('min')?'▲':'▼'};
+if(embedded)note('For the camera, open this page directly in Safari or Chrome, not inside a preview.');
+renderLog();renderLists();checkRems(true);setInterval(()=>checkRems(false),1000);
+ready();
+/* if the brain was loaded before, it is stored on this device: load it again automatically */
+if(LS.get('jb_loaded',''))loadBrain(true);else if(!LS.get('jb_loaded',''))setTimeout(()=>sheet('settings',true),600);
+}
+
+</script>
+</body>
+</html>
