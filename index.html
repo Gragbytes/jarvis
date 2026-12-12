@@ -356,7 +356,7 @@ async function loadGPU(want){
   if(!entry)throw new Error('That brain is not in this engine version');
   const appConfig={...webllm.prebuiltAppConfig,useIndexedDBCache:location.protocol==='file:'||!('caches' in window)};
   const eng=await webllm.CreateMLCEngine(entry.model_id,{appConfig,initProgressCallback:p=>prog(Math.round((p.progress||0)*100),`Downloading brain (graphics chip): ${Math.round((p.progress||0)*100)}%`)});
-  return {name:entry.model_id.replace(/-MLC$/,'')+' (graphics chip)',unload:()=>eng.unload(),
+  return {name:entry.model_id.replace(/-MLC$/,'')+' (graphics chip)',unload:()=>eng.unload(),interrupt:()=>{try{eng.interruptGenerate()}catch(e){}},
     chat:async(msgs,max,on)=>{let t='';const s=await eng.chat.completions.create({messages:msgs,stream:true,temperature:.7,max_tokens:max});
       for await(const c of s){const d=c.choices&&c.choices[0]&&c.choices[0].delta&&c.choices[0].delta.content;if(d){t+=d;on(t)}}return t}};
 }
@@ -386,9 +386,10 @@ async function loadCPU(size){
     catch(e){if(/unsafe|SecurityError|storage|quota/i.test(String(e&&(e.name+' '+e.message))))await direct();else throw e}}
   const chatml=msgs=>msgs.map(x=>`<|im_start|>${x.role}\n${x.content}<|im_end|>\n`).join('')+'<|im_start|>assistant\n';
   const cut=t=>t.split(/<\|im_end\|>|<\|im_start\|>|<\|endoftext\|>/)[0];
-  return {name:M.name,unload:()=>w.exit&&w.exit(),
-    chat:async(msgs,max,on)=>{let last='';const r=await w.createCompletion(chatml(msgs),{nPredict:Math.min(max,200),sampling:{temp:.7,top_k:40,top_p:.9},
-      onNewToken:(tok,piece,cur)=>{if(typeof cur==='string'){last=cut(cur);on(last)}}});return cut(typeof r==='string'?r:last)}};
+  let stopNow=false,ac=null;
+  return {name:M.name,unload:()=>w.exit&&w.exit(),interrupt:()=>{stopNow=true;try{ac&&ac.abort()}catch(e){}},
+    chat:async(msgs,max,on)=>{let last='';stopNow=false;ac=new AbortController();const r=await w.createCompletion(chatml(msgs),{nPredict:Math.min(max,200),sampling:{temp:.7,top_k:40,top_p:.9},
+      abortSignal:ac.signal,onNewToken:(tok,piece,cur,opt)=>{if(stopNow){try{opt&&opt.abortSignal&&opt.abortSignal()}catch(e){}return}if(typeof cur==='string'){last=cut(cur);on(last)}}}).catch(e=>{if(stopNow)return last;throw e});return cut(typeof r==='string'?r:last)}};
 }
 async function loadBrain(auto){
   if(loading)return;
@@ -418,23 +419,28 @@ function persona(){
   const mem=notes(),t=openTodos();
   return `You are JARVIS, a personal AI assistant with the manner of a refined British butler: calm, precise, loyal. ${wit} Address the user as "${addr()}". Your replies are spoken aloud: keep them short (one to three sentences) unless asked for detail, with no markdown, lists or emoji. Be genuinely helpful and honest. You run entirely on the user's device, so you cannot browse the internet or know today's news; say so if asked about current events. The current date and time is ${new Date().toLocaleString()}.`+(mem.length?`\nThings to remember about the user: ${mem.join('; ')}.`:'')+(t.length?`\nThe user's open tasks: ${t.join('; ')}.`:'');
 }
+let reqId=0;
+function stopAll(){if(busy){reqId++;try{brain&&brain.interrupt&&brain.interrupt()}catch(e){}if(history.length&&history[history.length-1].role==='user')history.pop()}hush()}
 async function askBrain(q){
   if(!brain){const m=loading?`Still warming up my brain, ${addr()}. One moment.`:`My brain isn't loaded yet, ${addr()}. Open ⚙︎ and tap Load brain.`;log('JARVIS',m);say(m);if(!loading)sheet('settings',true);return}
-  if(busy)return;busy=true;hush();
+  if(busy){reqId++;try{brain.interrupt&&brain.interrupt()}catch(e){}hush();
+    if(history.length&&history[history.length-1].role==='user')history.pop();
+    for(let i=0;i<40&&busy;i++)await new Promise(r=>setTimeout(r,50));busy=false}
+  const my=++reqId;busy=true;hush();
   history.push({role:'user',content:q});history=history.slice(-12);
   const d=draw({w:'JARVIS',t:'…'});st('● THINKING');let text='',spoken=0;
   try{
     text=await brain.chat([{role:'system',content:persona()},...history],260,t=>{
-      text=t;d.textContent=t;chat.scrollTop=chat.scrollHeight;
+      if(my!==reqId)return;text=t;d.textContent=t;chat.scrollTop=chat.scrollHeight;
       const rest=t.slice(spoken),re=/[.!?…:;][)"'”’\]]*\s+|\n+/g;let end=-1,mm;while((mm=re.exec(rest)))end=mm.index+mm[0].length;
       if(end>0){queue(rest.slice(0,end));spoken+=end}
     })||text;
     text=text.trim()||`Done, ${addr()}.`;if(spoken<text.length)queue(text.slice(spoken));
     history.push({role:'assistant',content:text});
   }catch(e){
-    console.error(e);history.pop();text=/memory|lost/i.test(String(e))?`I've run out of memory, ${addr()}. Try a smaller brain in settings.`:`Something went awry, ${addr()}. Please try again.`;say(text);
+    if(my!==reqId)return;console.error(e);history.pop();text=/memory|lost/i.test(String(e))?`I've run out of memory, ${addr()}. Try a smaller brain in settings.`:`Something went awry, ${addr()}. Please try again.`;say(text);
   }finally{
-    d.remove();log('JARVIS',text);save('jb_hist',history);busy=false;if(!SS||(!SS.speaking&&!SS.pending))ready();
+    d.remove();if(my===reqId){log('JARVIS',text);save('jb_hist',history);busy=false;if(!SS||(!SS.speaking&&!SS.pending))ready()}else busy=false;
   }
 }
 
@@ -444,7 +450,7 @@ function handle(t){
   let q=t.trim();if(!q)return;log('YOU',q);
   let low=q.toLowerCase().replace(/[.!]+$/,'').replace(/^(hey |ok |okay )?jarvis[, ]*/,'').replace(/^(please|can you|could you|would you)\s+/,'').replace(/\s+please$/,'').trim();
   const lq=low.replace(/\?$/,'');let m;const done=r=>{log('JARVIS',r);say(r)};
-  if(/^(stop|quiet|shut up|that's enough|silence)$/.test(lq)){hush();ready();return}
+  if(/^(stop|quiet|shut up|that's enough|silence|never ?mind|cancel)$/.test(lq)){stopAll();ready();return}
   if(/\bbriefing\b|^brief me|^what's my day/.test(lq))return done(briefing());
   if(/^(what time is it|what's the time|time)$/.test(lq))return done(`It is ${new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}, ${addr()}.`);
   if(/^(what's the date|what is the date|what day is it|what's today)/.test(lq))return done(`Today is ${new Date().toLocaleDateString([], {weekday:'long',month:'long',day:'numeric',year:'numeric'})}.`);
@@ -471,7 +477,7 @@ $('brief').onclick=()=>{const b=briefing();log('JARVIS',b);say(b)};
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null;
 $('talk').onclick=()=>{
   if(listening&&rec){rec.stop();return}
-  hush();
+  stopAll();
   if(!SR){$('msg').focus();st('● TAP THE 🎤 ON YOUR KEYBOARD');return}
   rec=new SR();rec.lang='en-GB';rec.interimResults=true;rec.continuous=false;let fin='';
   rec.onstart=()=>{listening=true;$('talk').classList.add('on');st('● LISTENING…')};
