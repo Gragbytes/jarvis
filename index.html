@@ -237,7 +237,7 @@ pickVoice();if(SS)SS.onvoiceschanged=pickVoice;
 $('voice').onchange=()=>{LS.set('jb_voice',$('voice').value);piperFail=false;pickVoice();say('Voice systems updated, '+addr()+'. How do I sound?')};
 const clean=t=>t.replace(/```[\s\S]*?```/g,' the code is on screen. ').replace(/[*_#`>]+/g,'').replace(/\s*https?:\/\/\S+/g,'');
 /* natural voice: Piper neural speech running on this device (free, offline after first download) */
-let piper=null,piperFail=false,gen=0,synthChain=Promise.resolve(),playList=[],playing=false;
+let slowWarned=false,piper=null,piperFail=false,gen=0,synthChain=Promise.resolve(),playList=[],playing=false;
 const audio=new Audio();audio.preload='auto';
 async function piperLib(){
   if(piper)return piper;
@@ -274,7 +274,10 @@ function queue(text){
   const t=clean(text).trim();if(!t)return;
   if(!isNatural()||piperFail){browserSay(t);return}
   const id=$('voice').value.slice(8),my=gen;
-  const job=synthChain.then(async()=>{if(my!==gen)return null;const p=await piperReady(id);return p.predict({text:t,voiceId:id})});
+  const job=synthChain.then(async()=>{if(my!==gen)return null;const p=await piperReady(id);const t0=performance.now();const blob=await p.predict({text:t,voiceId:id});
+    const secs=(performance.now()-t0)/1000,est=t.split(/\s+/).length/2.6;
+    if(!slowWarned&&secs>3&&secs>est*1.5){slowWarned=true;note('The natural voice is slow on this device, so JARVIS speaks late. For instant replies, pick a non-natural voice in ⚙︎ › Voice (it sounds more robotic but starts right away).')}
+    return blob});
   synthChain=job.catch(()=>{});
   job.catch(e=>{console.error(e);if(!piperFail){piperFail=true;note('The natural voice could not start on this device, so JARVIS is using a built-in voice instead.')}if(my===gen)browserSay(t)});
   playList.push(job);playNext();
@@ -438,7 +441,8 @@ async function askBrain(q){
   try{
     text=await brain.chat([{role:'system',content:persona()},...history],260,t=>{
       if(my!==reqId)return;if(looping(t)){try{brain.interrupt&&brain.interrupt()}catch(e){}t=t.replace(/[,;\s]*[^,;.!?]*$/,'')+'… and so on.'}text=t;d.textContent=t;chat.scrollTop=chat.scrollHeight;
-      const rest=t.slice(spoken),re=/[.!?…:;][)"'”’\]]*\s+|\n+/g;let end=-1,mm;while((mm=re.exec(rest)))end=mm.index+mm[0].length;
+      const rest=t.slice(spoken),re=spoken===0?/[.!?…:;,][)"'”’\]]*\s+|\n+/g:/[.!?…:;][)"'”’\]]*\s+|\n+/g;let end=-1,mm;while((mm=re.exec(rest))){end=mm.index+mm[0].length;if(spoken===0&&end>=25)break}
+      if(spoken===0&&end>0&&end<25&&!/[.!?]\s*$/.test(rest.slice(0,end)))end=-1;
       if(end>0){queue(rest.slice(0,end));spoken+=end}
     })||text;
     text=text.trim()||`Done, ${addr()}.`;if(spoken<text.length)queue(text.slice(spoken));
