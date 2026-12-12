@@ -357,7 +357,7 @@ async function loadGPU(want){
   const appConfig={...webllm.prebuiltAppConfig,useIndexedDBCache:location.protocol==='file:'||!('caches' in window)};
   const eng=await webllm.CreateMLCEngine(entry.model_id,{appConfig,initProgressCallback:p=>prog(Math.round((p.progress||0)*100),`Downloading brain (graphics chip): ${Math.round((p.progress||0)*100)}%`)});
   return {name:entry.model_id.replace(/-MLC$/,'')+' (graphics chip)',unload:()=>eng.unload(),interrupt:()=>{try{eng.interruptGenerate()}catch(e){}},
-    chat:async(msgs,max,on)=>{let t='';const s=await eng.chat.completions.create({messages:msgs,stream:true,temperature:.7,max_tokens:max});
+    chat:async(msgs,max,on)=>{let t='';const s=await eng.chat.completions.create({messages:msgs,stream:true,temperature:.6,top_p:.9,frequency_penalty:.6,presence_penalty:.4,max_tokens:max});
       for await(const c of s){const d=c.choices&&c.choices[0]&&c.choices[0].delta&&c.choices[0].delta.content;if(d){t+=d;on(t)}}return t}};
 }
 /* show elapsed time while the brain starts; give up after 6 minutes */
@@ -388,7 +388,7 @@ async function loadCPU(size){
   const cut=t=>t.split(/<\|im_end\|>|<\|im_start\|>|<\|endoftext\|>/)[0];
   let stopNow=false,ac=null;
   return {name:M.name,unload:()=>w.exit&&w.exit(),interrupt:()=>{stopNow=true;try{ac&&ac.abort()}catch(e){}},
-    chat:async(msgs,max,on)=>{let last='';stopNow=false;ac=new AbortController();const r=await w.createCompletion(chatml(msgs),{nPredict:Math.min(max,200),sampling:{temp:.7,top_k:40,top_p:.9},
+    chat:async(msgs,max,on)=>{let last='';stopNow=false;ac=new AbortController();const r=await w.createCompletion(chatml(msgs),{nPredict:Math.min(max,200),sampling:{temp:.6,top_k:40,top_p:.9,penalty_repeat:1.18,penalty_last_n:128},
       abortSignal:ac.signal,onNewToken:(tok,piece,cur,opt)=>{if(stopNow){try{opt&&opt.abortSignal&&opt.abortSignal()}catch(e){}return}if(typeof cur==='string'){last=cut(cur);on(last)}}}).catch(e=>{if(stopNow)return last;throw e});return cut(typeof r==='string'?r:last)}};
 }
 async function loadBrain(auto){
@@ -417,10 +417,16 @@ $('loadbrain').onclick=()=>loadBrain(false);
 function persona(){
   const wit={low:'Be courteous; humour only rarely.',med:'Use dry, understated British wit.',high:'Be playfully sardonic with frequent deadpan quips, while staying helpful.'}[S.wit];
   const mem=notes(),t=openTodos();
-  return `You are JARVIS, a personal AI assistant with the manner of a refined British butler: calm, precise, loyal. ${wit} Address the user as "${addr()}". Your replies are spoken aloud: keep them short (one to three sentences) unless asked for detail, with no markdown, lists or emoji. Be genuinely helpful and honest. You run entirely on the user's device, so you cannot browse the internet or know today's news; say so if asked about current events. The current date and time is ${new Date().toLocaleString()}.`+(mem.length?`\nThings to remember about the user: ${mem.join('; ')}.`:'')+(t.length?`\nThe user's open tasks: ${t.join('; ')}.`:'');
+  return `You are JARVIS, a personal AI assistant with the manner of a refined British butler: calm, precise, loyal. ${wit} Address the user as "${addr()}". Your replies are spoken aloud: keep them short (one to three sentences) unless asked for detail, with no markdown, lists or emoji. Be genuinely helpful and honest. You run entirely on the user's device and cannot browse the internet. Your knowledge is a few years old, so never claim something does not exist or list made-up titles; if unsure, say you don't know. Never list more than five items. Today's date is ${new Date().toLocaleDateString([], {weekday:'long',month:'long',day:'numeric',year:'numeric'})} (only mention it if asked).`+(mem.length?`\nThings to remember about the user: ${mem.join('; ')}.`:'')+(t.length?`\nThe user's open tasks: ${t.join('; ')}.`:'');
 }
 let reqId=0;
 function stopAll(){if(busy){reqId++;try{brain&&brain.interrupt&&brain.interrupt()}catch(e){}if(history.length&&history[history.length-1].role==='user')history.pop()}hush()}
+/* cut off a reply that starts repeating itself */
+function looping(t){
+  const parts=t.split(/[,;\n]+/).map(x=>x.trim().toLowerCase().replace(/\d+/g,'#')).filter(Boolean);
+  if(parts.length<8)return false;const last=parts.slice(-8);const same=last.filter(x=>x===last[last.length-1]).length;
+  return same>=5||/(\b\w+(?: \w+){0,3}\b)(?:[ ,]+\1){4,}/i.test(t.slice(-300));
+}
 async function askBrain(q){
   if(!brain){const m=loading?`Still warming up my brain, ${addr()}. One moment.`:`My brain isn't loaded yet, ${addr()}. Open ⚙︎ and tap Load brain.`;log('JARVIS',m);say(m);if(!loading)sheet('settings',true);return}
   if(busy){reqId++;try{brain.interrupt&&brain.interrupt()}catch(e){}hush();
@@ -431,7 +437,7 @@ async function askBrain(q){
   const d=draw({w:'JARVIS',t:'…'});st('● THINKING');let text='',spoken=0;
   try{
     text=await brain.chat([{role:'system',content:persona()},...history],260,t=>{
-      if(my!==reqId)return;text=t;d.textContent=t;chat.scrollTop=chat.scrollHeight;
+      if(my!==reqId)return;if(looping(t)){try{brain.interrupt&&brain.interrupt()}catch(e){}t=t.replace(/[,;\s]*[^,;.!?]*$/,'')+'… and so on.'}text=t;d.textContent=t;chat.scrollTop=chat.scrollHeight;
       const rest=t.slice(spoken),re=/[.!?…:;][)"'”’\]]*\s+|\n+/g;let end=-1,mm;while((mm=re.exec(rest)))end=mm.index+mm[0].length;
       if(end>0){queue(rest.slice(0,end));spoken+=end}
     })||text;
@@ -445,6 +451,7 @@ async function askBrain(q){
 }
 
 /* ================= commands (instant, no AI needed) ================= */
+const NEEDS_WEB=/\b(new|newest|latest|upcoming|coming out|come out|release[sd]?|release date|launch(es|ed|ing)?|announced?|trailer|news|today|tonight|yesterday|tomorrow|this (week|weekend|month|year)|next (week|month|year)|currently|right now|recent(ly)?|price|score|who won|weather|forecast|stock|20(2[5-9]|3\d))\b/i;
 const SITES={youtube:'https://www.youtube.com',google:'https://www.google.com',gmail:'https://mail.google.com',maps:'https://maps.google.com',reddit:'https://www.reddit.com',github:'https://github.com',unity:'https://unity.com','unity docs':'https://docs.unity3d.com',claude:'https://claude.ai/new',netflix:'https://www.netflix.com',spotify:'https://open.spotify.com',amazon:'https://www.amazon.com',twitch:'https://www.twitch.tv',wikipedia:'https://www.wikipedia.org',x:'https://x.com',twitter:'https://x.com',instagram:'https://www.instagram.com',discord:'https://discord.com/app',steam:'https://store.steampowered.com',news:'https://news.google.com'};
 function handle(t){
   let q=t.trim();if(!q)return;log('YOU',q);
@@ -466,6 +473,10 @@ function handle(t){
   if(/^(weather|what's the weather|how's the weather)/.test(lq)){log('JARVIS','Weather near you →','https://www.google.com/search?q=weather+near+me');return say('The forecast is a tap away.')}
   const c=convert(lq);if(c)return done(c+'.');
   if((m=lq.match(/^(?:what's|what is|whats|calculate|how much is)\s+(.+)$/))||(m=[0,lq])){const v=calc(m[1]);if(v!==null)return done(`That comes to ${fmtN(v)}.`)}
+  if(NEEDS_WEB.test(lq)){const s=q.replace(/^(hey |ok |okay )?jarvis[, ]*/i,'').replace(/[?!.]+$/,'');
+    log('JARVIS',`I can't check the internet from this device, ${addr()}, so I'd only be guessing about anything recent. Here's a live search instead:`);
+    log('JARVIS','Search: “'+s+'” →','https://www.google.com/search?q='+encodeURIComponent(s));
+    return say(`I can't check the internet from this device, ${addr()}, so I've put a live search on screen for you.`)}
   askBrain(q);
 }
 $('send').onclick=()=>{const m=$('msg');handle(m.value);m.value='';if(touch)m.blur()};
