@@ -1,0 +1,47 @@
+{
+  "profile_name": "JARVIS - Original British Cinematic Assistant",
+  "version": "1.0",
+  "purpose": "An original voice direction inspired by the qualities of a polished cinematic British AI assistant. Not an imitation or clone of any actor.",
+  "voice_selection": {
+    "preferred_languages": [
+      "en-GB",
+      "en_GB"
+    ],
+    "preferred_voice_name_hints": [
+      "British",
+      "United Kingdom",
+      "English (UK)",
+      "Daniel",
+      "Arthur",
+      "Oliver"
+    ],
+    "fallback_languages": [
+      "en-US",
+      "en"
+    ],
+    "selection_rule": "At runtime, inspect available browser speechSynthesis voices. Prefer an en-GB voice; if none exists, use the best available English voice. Never assume a named voice exists."
+  },
+  "delivery": {
+    "character": "calm, intelligent, refined, quietly confident, subtly witty",
+    "accent": "British English preferred",
+    "pitch": 0.82,
+    "rate": 0.91,
+    "volume": 1.0,
+    "pause_between_sentences_ms": 260,
+    "style_notes": [
+      "Measured pacing; do not sound rushed.",
+      "Clear consonants and natural sentence endings.",
+      "Warm, controlled low-register impression where the selected system voice permits.",
+      "Use understated wit sparingly.",
+      "Avoid exaggerated robotic monotony or theatrical imitation."
+    ]
+  },
+  "runtime_notes": {
+    "technology": "Browser Web Speech API (speechSynthesis)",
+    "limitations": [
+      "This profile is configuration, not an audio recording or a newly trained voice model.",
+      "Pitch and rate adjustments cannot change a voice's underlying speaker identity or reliably create a deep male British voice.",
+      "Actual available voices depend on the device and browser."
+    ]
+  }
+}

@@ -81,10 +81,16 @@ h3{font-size:13px;letter-spacing:.12em;color:var(--cyan);margin:14px 0 4px}
   <div class="bar" id="brainbar" hidden><div id="brainfill"></div></div>
   <p class="muted" id="brainmsg">The first load downloads the brain once (use Wi-Fi). After that it starts from your device in seconds and works offline.</p>
   <div class="g2">
-    <div><label for="voice">VOICE</label><select id="voice"></select><button id="testvoice" style="margin-top:6px;width:100%">▶ Test voice</button></div>
+    <div><label for="voice">VOICE</label><select id="voice"></select><button id="testvoice" style="margin-top:6px;width:100%">▶ Test voice</button><p class="muted" id="voicename" style="margin:4px 0 0"></p></div>
     <div><label for="addr">CALL ME</label><select id="addr"><option value="sir">Sir</option><option value="ma'am">Ma'am</option><option value="boss">Boss</option></select></div>
   </div>
   <p class="muted" id="voicetip" hidden>No British male voice on this device yet. On a Chromebook: Settings › Accessibility › Text-to-speech › Speech engine › Google text-to-speech, pick English (United Kingdom) and a male voice, then reload JARVIS.</p>
+  <div class="g2">
+    <div><label for="vp-pitch">PITCH <span id="vp-pitch-v"></span></label><input type="range" id="vp-pitch" min="0.5" max="1.5" step="0.01" style="width:100%"></div>
+    <div><label for="vp-rate">SPEED <span id="vp-rate-v"></span></label><input type="range" id="vp-rate" min="0.6" max="1.4" step="0.01" style="width:100%"></div>
+  </div>
+  <button id="vp-reset" style="margin-top:6px">Reset to JARVIS profile (pitch 0.82, speed 0.91)</button>
+  <p class="muted">Pitch and speed apply to the device voices (not the natural voices). They change the delivery, not who the voice is.</p>
   <label for="wit">WIT</label><select id="wit"><option value="low">Polite</option><option value="med">Dry wit (classic)</option><option value="high">Maximum sass</option></select>
   <button id="clearchat" style="margin-top:14px">Clear conversation</button>
   <p class="muted">Instant commands (no brain needed): “briefing”, “what time is it”, “15% of 80”, “convert 5 miles to km”, “add milk to my list”, “remind me in 10 minutes to…”, “set a timer for 5 minutes”, “remember that…”, “open YouTube”, “search for…”, “stop”.</p>
@@ -214,12 +220,24 @@ const SS='speechSynthesis' in window?speechSynthesis:null;
 const MALE=['Daniel (Enhanced)','Arthur (Enhanced)','Google UK English Male','Daniel','Arthur','Oliver','George','Ryan','Thomas','Elliot','Alfie','Noah','Rishi','Male'];
 const FEMALE=/female|kate|serena|stephanie|martha|hazel|libby|sonia|maisie|susan|fiona|moira|tessa|karen|samantha|victoria|bella|amy|emma|olivia|mia|abbie|hollie|lily|millie/i;
 let voice=null,keep=[];
+/* JARVIS voice profile (from jarvis-voice-profile.json): original delivery settings for the device's own voice */
+const PROFILE={pitch:.82,rate:.91,volume:1,pause:260,langs:['en-GB','en_GB'],hints:['British','United Kingdom','English (UK)','Daniel','Arthur','Oliver'],fallback:['en-US','en']};
+const VP=Object.assign({pitch:PROFILE.pitch,rate:PROFILE.rate,volume:PROFILE.volume},J('jb_vp',{}));
+function profileVoice(all){
+  const isGB=v=>PROFILE.langs.some(l=>v.lang.replace('_','-').toLowerCase()===l.replace('_','-').toLowerCase());
+  const score=v=>{const h=PROFILE.hints.findIndex(x=>v.name.includes(x));return (isGB(v)?0:100)+(FEMALE.test(v.name)?50:0)+(h<0?20:h)};
+  const pool=all.filter(v=>isGB(v)||/UK|British/i.test(v.name));
+  const list=(pool.length?pool:all.filter(v=>/^en/i.test(v.lang))).slice().sort((a,b)=>score(a)-score(b));
+  return list[0]||null;
+}
 const NATURAL=[['__piper:en_GB-alan-medium','Alan: natural British male (recommended)'],['__piper:en_GB-northern_english_male-medium','Northern English male (natural)']];
 function pickVoice(){
   const all=SS?SS.getVoices():[];
   const gb=all.filter(v=>(/en[-_]GB/i.test(v.lang)||/UK|British/i.test(v.name))&&!FEMALE.test(v.name));
   const rank=v=>{const i=MALE.findIndex(p=>v.name.includes(p));return i<0?99:i};gb.sort((a,b)=>rank(a)-rank(b));
   const sel=$('voice');sel.innerHTML='';
+  const pv=profileVoice(all);
+  {const o=document.createElement('option');o.value='__profile';o.textContent='JARVIS profile'+(pv?': '+pv.name:all.length?' (no English voice)':' (loading voices…)');sel.append(o)}
   for(const [id,label] of NATURAL){const o=document.createElement('option');o.value=id;o.textContent=label;sel.append(o)}
   gb.forEach(v=>{const o=document.createElement('option');o.value=v.name;o.textContent=v.name;sel.append(o)});
   if(!gb.length){ /* no British male voice: offer every English voice, likely-male and British first */
@@ -228,13 +246,17 @@ function pickVoice(){
     en.forEach(v=>{const o=document.createElement('option');o.value=v.name;o.textContent=v.name+' (closest available)';sel.append(o);gb.push(v)});
     if(!gb.length){const o=document.createElement('option');o.value='';o.textContent=all.length?'No English voice found':'Loading voices…';sel.append(o)}
   }
-  const saved=LS.get('jb_voice','__piper:en_GB-alan-medium');
-  sel.value=(saved.startsWith('__piper:')||gb.some(v=>v.name===saved))?saved:'__piper:en_GB-alan-medium';
-  voice=gb.find(v=>v.name===sel.value)||null;
+  const saved=LS.get('jb_voice3','__profile');
+  sel.value=(saved==='__profile'||saved.startsWith('__piper:')||gb.some(v=>v.name===saved))?saved:'__profile';
+  voice=sel.value==='__profile'?pv:(gb.find(v=>v.name===sel.value)||null);
+  if($('voicename'))$('voicename').textContent=sel.value.startsWith('__piper:')?'Speaking with: natural on-device voice':'Speaking with: '+(voice?voice.name+' ('+voice.lang+')':'the browser default voice');
   $('voicetip').hidden=true;
 }
 pickVoice();if(SS)SS.onvoiceschanged=pickVoice;
-$('voice').onchange=()=>{LS.set('jb_voice',$('voice').value);piperFail=false;pickVoice();say('Voice systems updated, '+addr()+'. How do I sound?')};
+function vpUI(){for(const k of ['pitch','rate']){const el=$('vp-'+k);if(!el)continue;el.value=VP[k];$('vp-'+k+'-v').textContent=(+VP[k]).toFixed(2);el.oninput=()=>{VP[k]=+el.value;$('vp-'+k+'-v').textContent=VP[k].toFixed(2);save('jb_vp',VP)}}
+  const r=$('vp-reset');if(r)r.onclick=()=>{VP.pitch=PROFILE.pitch;VP.rate=PROFILE.rate;VP.volume=PROFILE.volume;save('jb_vp',VP);vpUI()}}
+vpUI();
+$('voice').onchange=()=>{LS.set('jb_voice3',$('voice').value);piperFail=false;pickVoice();say('Voice systems updated, '+addr()+'. How do I sound?')};
 const clean=t=>t.replace(/```[\s\S]*?```/g,' the code is on screen. ').replace(/[*_#`>]+/g,'').replace(/\s*https?:\/\/\S+/g,'');
 /* natural voice: Piper neural speech running on this device (free, offline after first download) */
 let slowWarned=false,piper=null,piperFail=false,gen=0,synthChain=Promise.resolve(),playList=[],playing=false;
@@ -252,12 +274,20 @@ async function piperReady(id){
   await p.download(id,pr=>{if(pr&&pr.total)note(`Downloading the natural voice: ${Math.round(pr.loaded/pr.total*100)}%`)});
   note('Natural voice ready.');return p;
 }
+let bq=[],bBusy=false,bGen=0;
 function browserSay(t){
-  if(!SS)return;const u=new SpeechSynthesisUtterance(t);keep.push(u);if(keep.length>30)keep.shift();
+  if(!SS)return;
+  /* one utterance per sentence so the profile's pause can sit between them */
+  (t.match(/[^.!?…]+[.!?…]+["')\]]*|[^.!?…]+$/g)||[t]).map(x=>x.trim()).filter(Boolean).forEach(x=>bq.push(x));pumpB();
+}
+function pumpB(){
+  if(bBusy||!bq.length||!SS)return;bBusy=true;const my=bGen,t=bq.shift();
+  const u=new SpeechSynthesisUtterance(t);keep.push(u);if(keep.length>30)keep.shift();
   if(voice){u.voice=voice;u.lang=voice.lang}else u.lang='en-GB';
-  u.rate=1;u.pitch=.88;
-  u.onstart=()=>st('● SPEAKING');u.onend=u.onerror=()=>setTimeout(()=>{if(!SS.speaking&&!SS.pending&&!busy&&!playing)ready()},60);
-  try{SS.resume();SS.speak(u)}catch(e){}
+  u.pitch=VP.pitch;u.rate=VP.rate;u.volume=VP.volume;
+  u.onstart=()=>st('● SPEAKING');
+  u.onend=u.onerror=()=>{if(my!==bGen)return;bBusy=false;if(bq.length)setTimeout(pumpB,PROFILE.pause);else setTimeout(()=>{if(!bq.length&&!SS.speaking&&!busy&&!playing)ready()},60)};
+  try{SS.resume();SS.speak(u)}catch(e){bBusy=false}
 }
 async function playNext(){
   if(playing)return;playing=true;const my=gen;
@@ -282,7 +312,7 @@ function queue(text){
   job.catch(e=>{console.error(e);if(!piperFail){piperFail=true;note('The natural voice could not start on this device, so JARVIS is using a built-in voice instead.')}if(my===gen)browserSay(t)});
   playList.push(job);playNext();
 }
-function hush(){gen++;playList=[];synthChain=Promise.resolve();try{audio.pause()}catch(e){}playing=false;try{SS&&SS.cancel()}catch(e){}}
+function hush(){bGen++;bq=[];bBusy=false;gen++;playList=[];synthChain=Promise.resolve();try{audio.pause()}catch(e){}playing=false;try{SS&&SS.cancel()}catch(e){}}
 function say(t){hush();queue(t)}
 let unlocked=false;
 const unlock=()=>{if(unlocked)return;unlocked=true;
