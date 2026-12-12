@@ -81,7 +81,7 @@ h3{font-size:13px;letter-spacing:.12em;color:var(--cyan);margin:14px 0 4px}
   <div class="bar" id="brainbar" hidden><div id="brainfill"></div></div>
   <p class="muted" id="brainmsg">The first load downloads the brain once (use Wi-Fi). After that it starts from your device in seconds and works offline.</p>
   <div class="g2">
-    <div><label for="voice">VOICE</label><select id="voice"></select></div>
+    <div><label for="voice">VOICE</label><select id="voice"></select><button id="testvoice" style="margin-top:6px;width:100%">▶ Test voice</button></div>
     <div><label for="addr">CALL ME</label><select id="addr"><option value="sir">Sir</option><option value="ma'am">Ma'am</option><option value="boss">Boss</option></select></div>
   </div>
   <p class="muted" id="voicetip" hidden>No British male voice on this device yet. On a Chromebook: Settings › Accessibility › Text-to-speech › Speech engine › Google text-to-speech, pick English (United Kingdom) and a male voice, then reload JARVIS.</p>
@@ -214,11 +214,13 @@ const SS='speechSynthesis' in window?speechSynthesis:null;
 const MALE=['Daniel (Enhanced)','Arthur (Enhanced)','Google UK English Male','Daniel','Arthur','Oliver','George','Ryan','Thomas','Elliot','Alfie','Noah','Rishi','Male'];
 const FEMALE=/female|kate|serena|stephanie|martha|hazel|libby|sonia|maisie|susan|fiona|moira|tessa|karen|samantha|victoria|bella|amy|emma|olivia|mia|abbie|hollie|lily|millie/i;
 let voice=null,keep=[];
+const NATURAL=[['__piper:en_GB-alan-medium','Alan: natural British male (recommended)'],['__piper:en_GB-northern_english_male-medium','Northern English male (natural)']];
 function pickVoice(){
-  if(!SS)return;const all=SS.getVoices();
+  const all=SS?SS.getVoices():[];
   const gb=all.filter(v=>(/en[-_]GB/i.test(v.lang)||/UK|British/i.test(v.name))&&!FEMALE.test(v.name));
   const rank=v=>{const i=MALE.findIndex(p=>v.name.includes(p));return i<0?99:i};gb.sort((a,b)=>rank(a)-rank(b));
   const sel=$('voice');sel.innerHTML='';
+  for(const [id,label] of NATURAL){const o=document.createElement('option');o.value=id;o.textContent=label;sel.append(o)}
   gb.forEach(v=>{const o=document.createElement('option');o.value=v.name;o.textContent=v.name;sel.append(o)});
   if(!gb.length){ /* no British male voice: offer every English voice, likely-male and British first */
     const MAN=/male|daniel|arthur|oliver|george|ryan|thomas|david|mark|guy|james|fred|alex|tom|rjs|gbd|gbc|-x-.*m\b/i;
@@ -226,25 +228,63 @@ function pickVoice(){
     en.forEach(v=>{const o=document.createElement('option');o.value=v.name;o.textContent=v.name+' (closest available)';sel.append(o);gb.push(v)});
     if(!gb.length){const o=document.createElement('option');o.value='';o.textContent=all.length?'No English voice found':'Loading voices…';sel.append(o)}
   }
-  const saved=LS.get('jb_voice','');sel.value=gb.some(v=>v.name===saved)?saved:(gb[0]?.name||'');
+  const saved=LS.get('jb_voice','__piper:en_GB-alan-medium');
+  sel.value=(saved.startsWith('__piper:')||gb.some(v=>v.name===saved))?saved:'__piper:en_GB-alan-medium';
   voice=gb.find(v=>v.name===sel.value)||null;
-  $('voicetip').hidden=!all.length||gb.some(v=>/en[-_]GB/i.test(v.lang)&&!FEMALE.test(v.name));
+  $('voicetip').hidden=true;
 }
-if(SS){pickVoice();SS.onvoiceschanged=pickVoice}
-$('voice').onchange=()=>{LS.set('jb_voice',$('voice').value);pickVoice();say('Voice systems updated, '+addr()+'.')};
+pickVoice();if(SS)SS.onvoiceschanged=pickVoice;
+$('voice').onchange=()=>{LS.set('jb_voice',$('voice').value);piperFail=false;pickVoice();say('Voice systems updated, '+addr()+'. How do I sound?')};
 const clean=t=>t.replace(/```[\s\S]*?```/g,' the code is on screen. ').replace(/[*_#`>]+/g,'').replace(/\s*https?:\/\/\S+/g,'');
-function queue(text){
-  const t=clean(text).trim();if(!SS||!t)return;
-  const u=new SpeechSynthesisUtterance(t);keep.push(u);if(keep.length>30)keep.shift();
+/* natural voice: Piper neural speech running on this device (free, offline after first download) */
+let piper=null,piperFail=false,gen=0,synthChain=Promise.resolve(),playList=[],playing=false;
+const audio=new Audio();audio.preload='auto';
+async function piperLib(){
+  if(piper)return piper;
+  for(const u of ['https://cdn.jsdelivr.net/npm/@diffusionstudio/vits-web@1.0.3/+esm','https://cdn.jsdelivr.net/npm/@diffusionstudio/vits-web/+esm']){try{const p=await import(u);if(p.predict){piper=p;return p}}catch(e){}}
+  throw new Error('Natural voice could not download');
+}
+const isNatural=()=>$('voice').value.startsWith('__piper:');
+async function piperReady(id){
+  const p=await piperLib();
+  try{const have=await p.stored();if(have&&have.includes(id))return p}catch(e){}
+  note('Downloading the natural voice (about 60 MB, once)…');
+  await p.download(id,pr=>{if(pr&&pr.total)note(`Downloading the natural voice: ${Math.round(pr.loaded/pr.total*100)}%`)});
+  note('Natural voice ready.');return p;
+}
+function browserSay(t){
+  if(!SS)return;const u=new SpeechSynthesisUtterance(t);keep.push(u);if(keep.length>30)keep.shift();
   if(voice){u.voice=voice;u.lang=voice.lang}else u.lang='en-GB';
   u.rate=1;u.pitch=.88;
-  u.onstart=()=>st('● SPEAKING');u.onend=u.onerror=()=>setTimeout(()=>{if(!SS.speaking&&!SS.pending&&!busy)ready()},60);
+  u.onstart=()=>st('● SPEAKING');u.onend=u.onerror=()=>setTimeout(()=>{if(!SS.speaking&&!SS.pending&&!busy&&!playing)ready()},60);
   try{SS.resume();SS.speak(u)}catch(e){}
 }
-function hush(){try{SS&&SS.cancel()}catch(e){}}
+async function playNext(){
+  if(playing)return;playing=true;const my=gen;
+  while(playList.length&&my===gen){
+    let blob=null;try{blob=await playList.shift()}catch(e){blob=null}
+    if(my!==gen)break;if(!blob)continue;
+    const url=URL.createObjectURL(blob);audio.src=url;st('● SPEAKING');
+    await new Promise(res=>{audio.onended=audio.onerror=res;audio.play().catch(res)});
+    URL.revokeObjectURL(url);
+  }
+  playing=false;if(!busy&&!(SS&&SS.speaking))ready();
+}
+function queue(text){
+  const t=clean(text).trim();if(!t)return;
+  if(!isNatural()||piperFail){browserSay(t);return}
+  const id=$('voice').value.slice(8),my=gen;
+  const job=synthChain.then(async()=>{if(my!==gen)return null;const p=await piperReady(id);return p.predict({text:t,voiceId:id})});
+  synthChain=job.catch(()=>{});
+  job.catch(e=>{console.error(e);if(!piperFail){piperFail=true;note('The natural voice could not start on this device, so JARVIS is using a built-in voice instead.')}if(my===gen)browserSay(t)});
+  playList.push(job);playNext();
+}
+function hush(){gen++;playList=[];synthChain=Promise.resolve();try{audio.pause()}catch(e){}playing=false;try{SS&&SS.cancel()}catch(e){}}
 function say(t){hush();queue(t)}
 let unlocked=false;
-const unlock=()=>{if(unlocked||!SS)return;unlocked=true;try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;SS.speak(u)}catch(e){}};
+const unlock=()=>{if(unlocked)return;unlocked=true;
+  try{audio.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';audio.play().catch(()=>{})}catch(e){}
+  if(SS)try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;SS.speak(u)}catch(e){}};
 addEventListener('pointerdown',unlock,true);addEventListener('keydown',unlock,true);
 
 /* ================= chat log (saved) ================= */
@@ -424,6 +464,7 @@ function handle(t){
 }
 $('send').onclick=()=>{const m=$('msg');handle(m.value);m.value='';if(touch)m.blur()};
 $('msg').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('send').click()}});
+$('testvoice').onclick=()=>say(`Good evening, ${addr()}. All systems are online and at your service.`);
 $('brief').onclick=()=>{const b=briefing();log('JARVIS',b);say(b)};
 
 /* ================= talk: speech recognition (Safari uses Siri dictation) ================= */
