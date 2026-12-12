@@ -6,3 +6,5 @@ A personal AI assistant with a hand-controlled golden hologram.
 - **hologram.html**: the hologram on its own, with a floating corner window on computers.
 
 Open the site from its web address in Chrome or Safari. Chats, memories, tasks and camera video stay in your browser on your device.
+
+Site: https://gragbytes.github.io/jarvis
