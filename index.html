@@ -7,6 +7,9 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="JARVIS">
 <meta name="theme-color" content="#03060b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>JARVIS</title>
 <style>
 :root{--gold:#ffc94d;--cyan:#59d9ff;--ink:#e8f7ff;--muted:#9fb3c2;--glass:rgba(8,18,30,.78);--line:rgba(255,201,77,.35)}
@@ -73,6 +76,8 @@ h3{font-size:13px;letter-spacing:.12em;color:var(--cyan);margin:14px 0 4px}
 
 <div class="sheet" id="settings" hidden>
   <h2>SETTINGS <button id="closeset" aria-label="Close settings">×</button></h2>
+  <button id="installapp" hidden style="width:100%;margin-bottom:8px;background:#7a5a10;border-color:#ffc94d">⬇ Install JARVIS as an app on this PC</button>
+  <p class="muted" id="installtip" hidden>To make JARVIS his own app: click the install icon (⊕ or a little screen with an arrow) at the right end of the address bar in Chrome or Edge, then Install.</p>
   <label for="engine">ENGINE</label>
   <select id="engine"><option value="auto">Auto: graphics chip if it works, else processor</option><option value="gpu">Graphics chip (WebGPU): faster, newer devices</option><option value="cpu">Processor: slower, works on older devices</option></select>
   <label for="model">BRAIN (runs on this device, free, private)</label>
@@ -370,10 +375,16 @@ const BRAINS=[
   {id:'Qwen2.5-0.5B-Instruct',label:'Tiny — ~0.4 GB, fastest',mb:400},
   {id:'Llama-3.2-1B-Instruct',label:'Small — ~0.9 GB, best for iPhone',mb:900},
   {id:'Qwen2.5-1.5B-Instruct',label:'Medium — ~1.1 GB, newer iPhones',mb:1100},
-  {id:'Llama-3.2-3B-Instruct',label:'Large — ~2 GB, computers',mb:2000}
+  {id:'Llama-3.2-3B-Instruct',label:'Large — ~2 GB, computers',mb:2000},
+  {id:'Qwen2.5-7B-Instruct',label:'XL — ~5 GB, much smarter, needs a gaming-class graphics card',mb:5000},
+  {id:'Llama-3.1-8B-Instruct',label:'XL (Llama) — ~5 GB, smart and chatty, gaming-class graphics card',mb:5000}
 ];
 const sel=$('model');BRAINS.forEach(b=>{const o=document.createElement('option');o.value=b.id;o.textContent=b.label;sel.append(o)});
 sel.value=S.model||(touch||isIOS?'Llama-3.2-1B-Instruct':'Llama-3.2-3B-Instruct');
+if(!S.model&&!(touch||isIOS)&&navigator.gpu)navigator.gpu.requestAdapter().then(ad=>{
+  if(!ad)return;const big=ad.limits&&ad.limits.maxBufferSize>=2*1024**3&&ad.limits.maxStorageBufferBindingSize>=1024**3;
+  if(big&&!S.model){sel.value='Qwen2.5-7B-Instruct';$('brainmsg').textContent='This PC has a strong graphics chip, so the XL brain is selected (about 5 GB, downloads once). Pick a smaller one if it is too slow.'}
+}).catch(()=>{});
 let webllm=null,brain=null,loading=false;
 $('engine').value=S.engine||'auto';
 const CPU_MODELS={small:{url:'https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf',name:'Qwen2.5 0.5B (processor)'},
@@ -450,7 +461,7 @@ $('loadbrain').onclick=()=>loadBrain(false);
 function persona(){
   const wit={low:'Be courteous; humour only rarely.',med:'Use dry, understated British wit.',high:'Be playfully sardonic with frequent deadpan quips, while staying helpful.'}[S.wit];
   const mem=notes(),t=openTodos();
-  return `You are JARVIS, a personal AI assistant with the manner of a refined British butler: calm, precise, loyal. ${wit} Address the user as "${addr()}". Your replies are spoken aloud: keep them short (one to three sentences) unless asked for detail, with no markdown, lists or emoji. Be genuinely helpful and honest. You run entirely on the user's device and cannot browse the internet. Your knowledge is a few years old, so never claim something does not exist or list made-up titles; if unsure, say you don't know. Never list more than five items. Today's date is ${new Date().toLocaleDateString([], {weekday:'long',month:'long',day:'numeric',year:'numeric'})} (only mention it if asked).`+(mem.length?`\nThings to remember about the user: ${mem.join('; ')}.`:'')+(t.length?`\nThe user's open tasks: ${t.join('; ')}.`:'');
+  return `You are JARVIS, a personal AI assistant with the manner of a refined British butler: calm, precise, loyal. ${wit} Address the user as "${addr()}". Your replies are spoken aloud: keep them short (one to three sentences) unless asked for detail, with no markdown, lists or emoji. Be genuinely helpful and honest. You run entirely on the user's device and cannot browse the internet. Your knowledge is a few years old, so never claim something does not exist or list made-up titles; if unsure, say you don't know. ${/7B|8B/.test(S.model||'')?'You are a capable model: reason carefully, give accurate, specific help with code, writing, maths and planning.':'Never list more than five items.'} Today's date is ${new Date().toLocaleDateString([], {weekday:'long',month:'long',day:'numeric',year:'numeric'})} (only mention it if asked).`+(mem.length?`\nThings to remember about the user: ${mem.join('; ')}.`:'')+(t.length?`\nThe user's open tasks: ${t.join('; ')}.`:'');
 }
 let reqId=0;
 function stopAll(){if(busy){reqId++;try{brain&&brain.interrupt&&brain.interrupt()}catch(e){}if(history.length&&history[history.length-1].role==='user')history.pop()}hush()}
@@ -466,10 +477,10 @@ async function askBrain(q){
     if(history.length&&history[history.length-1].role==='user')history.pop();
     for(let i=0;i<40&&busy;i++)await new Promise(r=>setTimeout(r,50));busy=false}
   const my=++reqId;busy=true;hush();
-  history.push({role:'user',content:q});history=history.slice(-12);
+  const bigBrain=/7B|8B|3B/.test(S.model||'');history.push({role:'user',content:q});history=history.slice(bigBrain?-24:-12);
   const d=draw({w:'JARVIS',t:'…'});st('● THINKING');let text='',spoken=0;
   try{
-    text=await brain.chat([{role:'system',content:persona()},...history],260,t=>{
+    text=await brain.chat([{role:'system',content:persona()},...history],bigBrain?500:260,t=>{
       if(my!==reqId)return;if(looping(t)){try{brain.interrupt&&brain.interrupt()}catch(e){}t=t.replace(/[,;\s]*[^,;.!?]*$/,'')+'… and so on.'}text=t;d.textContent=t;chat.scrollTop=chat.scrollHeight;
       const rest=t.slice(spoken),re=spoken===0?/[.!?…:;,][)"'”’\]]*\s+|\n+/g:/[.!?…:;][)"'”’\]]*\s+|\n+/g;let end=-1,mm;while((mm=re.exec(rest))){end=mm.index+mm[0].length;if(spoken===0&&end>=25)break}
       if(spoken===0&&end>0&&end<25&&!/[.!?]\s*$/.test(rest.slice(0,end)))end=-1;
@@ -621,6 +632,15 @@ function loop(){
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
+
+/* ================= install as an app (PC / Mac / Android / Chromebook) ================= */
+let installEvt=null;
+if('serviceWorker' in navigator&&window.isSecureContext&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;$('installapp').hidden=false;$('installtip').hidden=true});
+addEventListener('appinstalled',()=>{installEvt=null;$('installapp').hidden=true;note('JARVIS is installed. Open him from your desktop, taskbar or Start menu.')});
+const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
+if(!standalone&&location.protocol==='https:'&&!(touch||isIOS))$('installtip').hidden=false;
+$('installapp').onclick=async()=>{if(!installEvt)return;installEvt.prompt();try{await installEvt.userChoice}catch(e){}installEvt=null;$('installapp').hidden=true};
 
 /* ================= sheets & start-up ================= */
 $('gear').onclick=()=>sheet('settings',$('settings').hidden);
